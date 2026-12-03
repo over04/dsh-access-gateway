@@ -12,10 +12,10 @@
 
 ## Git 安装
 
-在 DSH「插件 → 发现」中选择「DSH 跨平台重启」的预览版。通过 Git 添加时，使用索引所列的完整提交哈希：
+在 DSH「插件 → 发现」中选择「DSH 跨平台重启」的预览版。通过 Git 安装首个预览版 `0.1.0-dev.1`：
 
 ```text
-git+https://github.com/over04/dsh-universal-restart.git#<提交哈希>
+git+https://github.com/over04/dsh-universal-restart.git#7a5ab521c78751fd9fa335a5a278e4aecee30e92
 ```
 
 [兼容性报告](docs/dev/compatibility.md) · [开发文档](docs/dev/README.md)
