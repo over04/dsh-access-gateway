@@ -25,3 +25,10 @@ export function sameOriginPost(request: IncomingMessage): boolean {
       url.host === request.headers.host && url.origin === request.headers.origin
   } catch { return false }
 }
+
+
+/** Official Desktop's authenticated app bridge strips these two headers. */
+export function desktopTransport(request: IncomingMessage): boolean {
+  return localAuthority(request) && request.headers.origin === undefined &&
+    request.headers['sec-fetch-site'] === undefined
+}
