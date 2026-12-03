@@ -1,6 +1,6 @@
 # 开发说明
 
-[访问网关](gateway.md)
+[访问网关](gateway.md) · [Web 启动选项与故障恢复](web-operation.md)
 
 - `src/client/`：侧栏菜单、二次确认、重启后的连接检测。
 - `src/host/`：请求鉴权和 Desktop 重启。
@@ -22,7 +22,7 @@
 
 ## 分发流程
 
-`dev` 的运行文件变更由 Actions 生成递增的预览版本，并在 `dist` 分支登记完整 Git 提交哈希。文档与测试不单独递增版本。发布任务使用分发哈希安装插件并回归，随后触发插件索引的即时同步。稳定版需在 `main` 单独批准。源码版本保持不变。
+`dev` 的运行文件变更由 Actions 生成递增的预览版本，并在 `dist` 分支登记完整 Git 提交哈希。文档与测试不单独递增版本。预览版构建成功后立即生成分发提交并同步索引。兼容性测试独立运行，不阻塞 `dev` 发布。稳定版需在 `main` 单独批准。源码版本保持不变。
 
 [兼容性报告](compatibility.md) · [插件发布规范](https://github.com/over04/plugin-index/blob/main/docs/plugin-development/publishing.md)
 

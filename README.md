@@ -22,6 +22,10 @@ git+https://github.com/over04/dsh-access-gateway.git#e9b4eadddcf427e3ec05f11c826
 
 从旧重启插件切换时，先禁用或卸载旧插件。
 
+## Web 启动与恢复
+
+临时让 DSH 自己监听端口，在启动命令前加 `DSH_ACCESS_GATEWAY_SKIP_TAKEOVER=1`。已运行的网关需先停止。见 [Web 启动选项与故障恢复](docs/dev/web-operation.md)。
+
 [兼容性报告](docs/dev/compatibility.md) · [开发文档](docs/dev/README.md)
 
 ## 致谢
