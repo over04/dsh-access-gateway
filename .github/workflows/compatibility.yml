@@ -44,4 +44,6 @@ jobs:
       - name: Verify hot install and toggle do not restart
         run: DSH_CLI="$RUNNER_TEMP/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js" node --test tests/dsh-hot-load.e2e.ts
       - name: Verify live restart
+        env:
+          DSH_GATEWAY_VERIFY: ${{ contains(github.event.head_commit.message, '[verify-gateway]') && '1' || '0' }}
         run: DSH_CLI="$RUNNER_TEMP/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js" npm run test:web

@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   installed-desktop:
-    if: contains(github.event.head_commit.message, '[test-desktop]') || contains(github.event.head_commit.message, '[test-desktop-windows]') || contains(github.event.head_commit.message, '[test-desktop-macos]')
+    if: contains(github.event.head_commit.message, '[verify-gateway]') || contains(github.event.head_commit.message, '[test-desktop]') || contains(github.event.head_commit.message, '[test-desktop-windows]') || contains(github.event.head_commit.message, '[test-desktop-macos]')
     strategy:
       fail-fast: false
       matrix:
@@ -61,5 +61,6 @@ jobs:
           printf 'DSH_DESKTOP_BIN=%s\nDSH_DESKTOP_CLI=%s\n' "$bin" "$cli" >> "$GITHUB_ENV"
       - name: Verify official Desktop restart via UI
         env:
-          DSH_PLUGIN_SPEC: git+https://github.com/over04/dsh-universal-restart.git#${{ github.sha }}
+          DSH_PLUGIN_SPEC: git+https://github.com/${{ github.repository }}.git#${{ github.sha }}
+          DSH_GATEWAY_VERIFY: ${{ contains(github.event.head_commit.message, '[verify-gateway]') && '1' || '0' }}
         run: node --test tests/dsh-desktop.e2e.ts

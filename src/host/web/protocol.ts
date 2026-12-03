@@ -12,6 +12,7 @@ export interface Launch {
   host: string
   port: number
   publicUrl: string
+  gatewayDir?: string
   trustHost?: string
   tls?: { certFile: string; keyFile: string }
 }

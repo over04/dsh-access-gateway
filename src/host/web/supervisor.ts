@@ -9,7 +9,8 @@ import type { Readable } from 'node:stream'
 import { StringDecoder } from 'node:string_decoder'
 import { setTimeout as delay } from 'node:timers/promises'
 import { appearance, cookieName, data, internalTokenEnv, launchArgs, progressPath, statusPath, targetPath, type Launch, type Restart } from './protocol.js'
-import { health, proxy, upgrade, type Backend } from './proxy.js'
+import { mobileHandler } from '../gateway/mobile.js'
+import { callSessionRelay, health, proxy, upgrade, type Backend } from './proxy.js'
 import { progressPage } from './page.js'
 
 const random = () => randomBytes(32).toString('hex')
@@ -59,10 +60,17 @@ async function supervise(config: Launch) {
   let backend: Backend | undefined
   let task: Restart | undefined
   let closed = false
+  const mobile = config.gatewayDir && isAbsolute(config.gatewayDir) ? mobileHandler(config.gatewayDir, {
+    phase: () => task?.phase === 'failed' ? { phase: 'failed', lines: task.lines }
+      : task && task.phase !== 'ready' ? { phase: 'restarting', lines: task.lines }
+        : { phase: backend ? 'ready' : 'offline' },
+    call: payload => backend ? callSessionRelay(backend, payload) : Promise.reject(new Error('DSH offline')),
+  }) : undefined
   const handler = (req: IncomingMessage, res: ServerResponse) => {
     const raw = req.url ?? '/'
     if (!raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) { res.writeHead(400); res.end(); return }
     const url = new URL(raw, 'http://restart.invalid')
+    if (mobile?.match(raw)) { mobile.handle(req, res); return }
     if (url.pathname === progressPath || url.pathname === statusPath) {
       res.setHeader('Cache-Control', 'no-store')
       res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -90,7 +98,7 @@ async function supervise(config: Launch) {
   }
   const server = tls ? https(tls, handler) : http(handler)
   server.on('upgrade', (req, socket, head) => {
-    if (backend) upgrade(backend, req, socket, head); else socket.destroy()
+    if (backend && !mobile?.match(req.url ?? '')) upgrade(backend, req, socket, head); else socket.destroy()
   })
   server.on('clientError', (_error, socket) => socket.destroy())
   // TLS/server options have been validated. The original process may now release P.
@@ -122,7 +130,7 @@ async function supervise(config: Launch) {
     const token = random()
     if (restart) restart.phase = 'starting'
     const proc = spawn(process.execPath, launchArgs(config, first), {
-      cwd: config.cwd, env: { ...process.env, [internalTokenEnv]: token },
+      cwd: config.cwd, env: { ...process.env, [internalTokenEnv]: token, DSH_RESTART_PUBLIC_PORT: String(config.port) },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true, shell: false,
     })
     child = proc

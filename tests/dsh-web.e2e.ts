@@ -166,6 +166,52 @@ if (count >= 2) {
     const history = page.locator('[data-conversation-scroll]').getByText('Restart compatibility fixture', { exact: true })
     await history.waitFor({ timeout: 15_000 })
     const before = new URL(page.url())
+    let gatewayCookie: string | undefined
+    if (process.env.DSH_GATEWAY_VERIFY === '1') {
+      const settings = base + '/api/dsh-access-gateway/settings'
+      const admin = async (payload?: object) => page.evaluate(async ({ path, body }) => {
+        const reply = await fetch(path, body === undefined ? {} : { method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-DSH-Restart-Confirm': '1' }, body: JSON.stringify(body) })
+        return { status: reply.status, data: await reply.json() }
+      }, { path: settings, body: payload })
+      const previous = await admin()
+      assert.equal(previous.status, 200, JSON.stringify(previous))
+      assert.equal(String(previous.data.webPort), new URL(privateOrigin).port)
+      assert.equal(previous.data.platform, 'web')
+      assert.equal(previous.data.preferences.sharing, false)
+      const saved = await admin({ revision: previous.data.revision, preferences: {
+        ...previous.data.preferences, sharing: true, allowedHosts: [new URL(origin).hostname],
+      } })
+      assert.equal(saved.status, 200, JSON.stringify(saved))
+      const session = saved.data.sessions[0]
+      assert.ok(session?.id, JSON.stringify(saved))
+      const grant = await admin({ action: 'invite', sessionId: session.id, publicUrl: entry })
+      assert.equal(grant.status, 200, JSON.stringify(grant))
+      const invitation = new URLSearchParams(new URL(grant.data.url).hash.slice(1)).get('invite')
+      const mobile = origin + base + '/dsh-gateway/'
+      const mobileHeaders = { 'Content-Type': 'application/json', Origin: origin, 'X-DSH-Gateway-Intent': '1',
+        'X-DSH-Gateway-Path': base + '/dsh-gateway/' }
+      const manifest = await fetch(mobile + 'manifest.webmanifest').then(r => r.json())
+      assert.equal(manifest.display, 'standalone')
+      assert.equal((await fetch(mobile + 'state')).status, 401)
+      const redeem = () => fetch(mobile + 'pair', { method: 'POST', headers: mobileHeaders,
+        body: JSON.stringify({ invitation, name: 'Test device' }) })
+      const paired = await redeem()
+      assert.equal(paired.status, 200, await paired.clone().text())
+      gatewayCookie = paired.headers.getSetCookie()[0]?.split(';')[0]
+      assert.ok(gatewayCookie)
+      assert.equal((await redeem()).status, 403)
+      const read = await fetch(mobile + 'state', { headers: { Cookie: gatewayCookie } }).then(r => r.json())
+      assert.equal(read.session.id, session.id)
+      const unauthorized = await fetch(mobile + 'message', { method: 'POST', headers: mobileHeaders,
+        body: JSON.stringify({ id: 'must-not-send', text: 'unpaired' }) })
+      assert.equal(unauthorized.status, 401)
+      const prompt = { id: 'mobile-fixture-one', text: 'Mobile gateway message fixture', sessionId: 'untrusted-override' }
+      const sent = await fetch(mobile + 'message', { method: 'POST', headers: { ...mobileHeaders, Cookie: gatewayCookie },
+        body: JSON.stringify(prompt) })
+      assert.equal(sent.status, 200, await sent.clone().text())
+      await page.locator('[data-conversation-scroll]').getByText(prompt.text, { exact: true }).waitFor({ timeout: 15_000 })
+    }
     const trigger = page.locator('button[data-signed-out][aria-haspopup="menu"]:visible')
     if (process.env.DSH_RESTART_MOBILE === '1' && !await trigger.isVisible()) {
       await page.locator('[data-sidebar-opener]:visible').first().click()
@@ -216,6 +262,11 @@ if (count >= 2) {
     await history.waitFor({ timeout: 12_000 })
     const after = new URL(page.url())
     assert.equal(after.pathname + after.search + after.hash, before.pathname + before.search + before.hash)
+    if (gatewayCookie) {
+      const paired = await fetch(origin + base + '/dsh-gateway/state', { headers: { Cookie: gatewayCookie } })
+      assert.equal(paired.status, 200)
+      assert.ok((await paired.json()).session?.id)
+    }
     const fresh = await status()
     assert.equal(fresh.code, 200)
     assert.notEqual(fresh.data.instance, first.data.instance)

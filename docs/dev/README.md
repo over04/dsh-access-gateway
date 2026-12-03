@@ -1,5 +1,7 @@
 # 开发说明
 
+[访问网关](gateway.md)
+
 - `src/client/`：侧栏菜单、二次确认、重启后的连接检测。
 - `src/host/`：请求鉴权和 Desktop 重启。
 - `src/host/web/`：Web 接管、自有进度页、日志和 HTTP/WebSocket 转发。

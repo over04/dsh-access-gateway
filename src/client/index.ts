@@ -1,6 +1,7 @@
+import { registerGatewaySettings, type GatewayClientContext } from './gateway/settings.js'
 interface ClientContext { effect(callback: () => () => void, reason: string): void }
 interface Loader {
-  load(input: { id: string; factory(): { apply(ctx: ClientContext): void } }): void
+  load(input: { id: string; factory(require: (name: string) => unknown): { apply(ctx: ClientContext & GatewayClientContext): void } }): void
 }
 
 const endpoint = '/api/dsh-universal-restart'
@@ -244,6 +245,9 @@ function mount(): () => void {
 }
 
 const loader = (window as Window & { __ModuleLoader__?: Loader }).__ModuleLoader__
-loader?.load({ id: 'dsh-universal-restart', factory() {
-  return { apply(ctx) { ctx.effect(mount, 'dsh-universal-restart') } }
+loader?.load({ id: 'dsh-universal-restart', factory(require) {
+  return { apply(ctx) {
+    ctx.effect(mount, 'dsh-universal-restart')
+    registerGatewaySettings(ctx, require)
+  } }
 } })

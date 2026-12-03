@@ -2,7 +2,7 @@
   "name": "dsh-universal-restart",
   "version": "0.1.0",
   "type": "module",
-  "description": "DSH 跨平台重启",
+  "description": "DSH 访问网关",
   "license": "MIT",
   "exports": {
     ".": "./lib/host/index.js",
@@ -24,6 +24,8 @@
   },
   "devDependencies": {
     "@types/node": "24.13.3",
+    "@types/web-push": "3.6.4",
+    "esbuild": "0.25.12",
     "playwright": "1.65.2",
     "typescript": "5.9.3"
   },
@@ -34,5 +36,8 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
+  },
+  "dependencies": {
+    "web-push": "3.6.7"
   }
 }

@@ -213,6 +213,45 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
     await originalTranscript.waitFor({ timeout: 20_000 })
     const originalUrl = new URL(first.page.url())
     const originalSessionLink = originalUrl.pathname + originalUrl.search + originalUrl.hash
+    let mobileOrigin: string | undefined
+    let device: string | undefined
+    const gatewaySettings = '/api/dsh-access-gateway/settings'
+    async function gatewayAdmin(page: Page, payload?: object) {
+      return page.evaluate(async ({ path, body }) => {
+        const reply = await fetch(path, body === undefined ? {} : { method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-DSH-Restart-Confirm': '1' }, body: JSON.stringify(body) })
+        return { status: reply.status, data: await reply.json() }
+      }, { path: gatewaySettings, body: payload })
+    }
+    if (process.env.DSH_GATEWAY_VERIFY === '1') {
+      const previous = await gatewayAdmin(first.page)
+      assert.equal(previous.status, 200, JSON.stringify(previous))
+      assert.equal(previous.data.platform, 'desktop')
+      const sharingPort = await freePort()
+      mobileOrigin = 'http://127.0.0.1:' + sharingPort
+      const enabled = await gatewayAdmin(first.page, { revision: previous.data.revision, preferences: {
+        ...previous.data.preferences, desktopPort: sharingPort, sharing: true, allowedHosts: ['127.0.0.1'],
+      } })
+      assert.equal(enabled.status, 200, JSON.stringify(enabled))
+      const selected = enabled.data.sessions[0]
+      assert.ok(selected?.id)
+      const issued = await gatewayAdmin(first.page, { action: 'invite', sessionId: selected.id, publicUrl: mobileOrigin })
+      assert.equal(issued.status, 200, JSON.stringify(issued))
+      const url = new URL(issued.data.url)
+      const invitation = new URLSearchParams(url.hash.slice(1)).get('invite')
+      const pair = await fetch(mobileOrigin + '/dsh-gateway/pair', { method: 'POST', headers: {
+        'Content-Type': 'application/json', Origin: mobileOrigin, 'X-DSH-Gateway-Intent': '1',
+      }, body: JSON.stringify({ invitation, name: 'Official Desktop test phone' }) })
+      assert.equal(pair.status, 200, await pair.clone().text())
+      device = pair.headers.getSetCookie()[0]?.split(';')[0]
+      assert.ok(device)
+      const prompt = { id: 'native-desktop-gateway-message', text: 'Official Desktop gateway phone message' }
+      const send = await fetch(mobileOrigin + '/dsh-gateway/message', { method: 'POST', headers: {
+        'Content-Type': 'application/json', Origin: mobileOrigin, 'X-DSH-Gateway-Intent': '1', Cookie: device,
+      }, body: JSON.stringify(prompt) })
+      assert.equal(send.status, 200, await send.clone().text())
+      await first.page.locator('[data-conversation-scroll]').getByText(prompt.text, { exact: true }).waitFor({ timeout: 15_000 })
+    }
     const readDebugFlag = (pid: number) => {
       const command = processes().find(row => row.pid === pid)?.command ?? ''
       const values = [...command.matchAll(/--remote-debugging-port(?:=|\s+)"?(\d{1,5})/g)].map(match => match[1])
@@ -255,6 +294,11 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
     else assert.ok(ended.signal !== null || (ended.code !== null && ended.code !== 0),
       'Windows app must not exit through its normal graceful code 0 path')
     assert.equal(restartPosts, 1, 'Only the confirmed action submitted a restart request')
+    if (mobileOrigin && device) {
+      const shared = await fetch(mobileOrigin + '/dsh-gateway/state', { headers: { Cookie: device } })
+      assert.equal(shared.status, 200)
+      assert.ok((await shared.json()).session?.id, 'The phone retains its paired session while the Desktop Host changes')
+    }
     console.log('Native Desktop replacement processes', { original, relaunched: newPair, oldAppExit: ended,
       debugPort: readDebugFlag(newPair.app) })
     const reopened = await attach(port, userData, originalConnection.marker).catch((error: unknown) => {
@@ -286,6 +330,15 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
     if (originalSessionLink !== '/') {
       const url = new URL(next.page.url())
       assert.equal(url.pathname + url.search + url.hash, originalSessionLink, 'Reopened exact session route')
+    }
+    if (mobileOrigin && device) {
+      await waitFor('phone reconnects to the relaunched Desktop', async () => {
+        const state = await fetch(mobileOrigin + '/dsh-gateway/state', { headers: { Cookie: device! } })
+        return (await state.json()).phase === 'ready' ? true : undefined
+      })
+      const current = await gatewayAdmin(next.page)
+      const disabled = await gatewayAdmin(next.page, { revision: current.data.revision, preferences: { ...current.data.preferences, sharing: false } })
+      assert.equal(disabled.status, 200)
     }
     console.log('Official Desktop force restart verified', {
       original, relaunched: newPair, oldAppExit: ended,

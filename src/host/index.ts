@@ -1,3 +1,9 @@
+import { join, isAbsolute } from 'node:path'
+import { data } from './web/protocol.js'
+import { installPushObserver } from './gateway/push.js'
+import { makeDesktopHost } from './gateway/desktop-host.js'
+import { installSessionRelay } from './gateway/session-relay.js'
+import { installOwnerSettings } from './gateway/owners.js'
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { canSignal, scheduleGracefulExit, stageWebRestart, webMode } from './relaunch.js'
@@ -10,13 +16,14 @@ import { appearance, cookieName, cookiePath, progressPath, proxyHeader, targetPa
 interface Route {
   kind: 'exact'
   path: string
-  auth: 'required'
+  auth: 'required' | 'anonymous'
   handler(request: IncomingMessage, response: ServerResponse, peer?: unknown): void | Promise<void>
 }
 interface HostContext extends WebServices {
   webServer: WebServices['webServer'] & { register(route: Route): () => void }
   effect(callback: () => () => void, reason: string): void
   get?(name: string): unknown
+  on?(name: string, callback: (session: unknown, event: unknown) => void): unknown
   logger: { error(message: string): void }
 }
 function ownerAccess(ctx: HostContext, request: IncomingMessage, peer: unknown, strictOwner: boolean): boolean {
@@ -42,6 +49,19 @@ export function apply(ctx: HostContext): void {
   let busy = false
   const instance = randomUUID()
   const internal = managedToken(ctx)
+  const desktopSurface = looksLikeDesktopHost()
+  const profileDir = data(ctx.get?.('profileContext')).dir
+  const stored = typeof profileDir === 'string' && isAbsolute(profileDir) ? join(profileDir, 'dsh-access-gateway') : undefined
+  const desktopGateway = desktopSurface && stored ? makeDesktopHost(stored, ownDesktop, () => ctx.webServer.port) : undefined
+  if (stored) installPushObserver(ctx, stored)
+  if (desktopGateway) ctx.effect(() => desktopGateway.startup(ctx), 'desktop gateway startup')
+  installOwnerSettings(ctx, desktopSurface ? 'desktop' : 'web',
+    (req, peer) => (localAuthority(req) || internal !== undefined && req.headers[proxyHeader] === internal) && ownerAccess(ctx, req, peer, true),
+    req => desktopSurface
+      ? desktopTransport(req) && req.headers['x-dsh-restart-confirm'] === '1'
+      : internal && req.headers[proxyHeader] === internal ? sameWebOriginPost(req) : sameOriginPost(req), desktopGateway?.apply)
+  if (desktopGateway) installSessionRelay(ctx, desktopGateway.token)
+  if (internal) installSessionRelay(ctx, () => internal)
   if (internal) ctx.effect(() => announceManaged(ctx), 'managed Web startup')
   else if (!looksLikeDesktopHost()) ctx.effect(() => startTakeover(ctx), 'Web startup takeover')
   let webGrant: { grant: Grant; secure: boolean; created: number } | undefined
@@ -105,6 +125,7 @@ export function apply(ctx: HostContext): void {
       try {
         if (desktop) {
           const force = await stageDesktopRestart(desktop)
+          await desktopGateway?.markRestart().catch(() => {})
           // Send the confirmation response first, then command the detached helper.
           res.once('finish', () => setTimeout(force, 100))
           answer(202, { instance })

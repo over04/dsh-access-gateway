@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { isAbsolute, join } from 'node:path'
 import { isIP } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { data, internalTokenEnv, type Grant, type Launch } from './protocol.js'
@@ -84,7 +85,9 @@ function launchPlan(ctx: WebServices): Launch | undefined {
   const bindAuthority = new URL(ctx.webServer.getOrigin?.() ?? publicUrl).hostname
   const isLocal = bindAuthority === '[::1]' || /^127\./.test(bindAuthority)
   const trustHost = !isLocal ? bindAuthority : undefined
-  return { pid: process.pid, execArgv: process.execArgv, argv: process.argv.slice(1), cwd: process.cwd(),
+  const dir = data(ctx.get?.('profileContext')).dir
+  const gatewayDir = typeof dir === 'string' && isAbsolute(dir) ? join(dir, 'dsh-access-gateway') : undefined
+  return { ...(gatewayDir ? { gatewayDir } : {}), pid: process.pid, execArgv: process.execArgv, argv: process.argv.slice(1), cwd: process.cwd(),
     host, port, publicUrl, ...(trustHost ? { trustHost } : {}), ...(tls ? { tls } : {}) }
 }
 
