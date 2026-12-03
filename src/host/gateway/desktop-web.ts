@@ -26,7 +26,7 @@ async function serve(directory: string) {
   let backend: DesktopBackend | undefined
   let transition: DesktopTransition | undefined
   const bridge = mobileHandler(directory, {
-    phase: () => transition && Date.now() - transition.timestamp < 120_000
+    phase: () => transition
       ? { phase: transition.phase, lines: transition.lines }
       : { phase: backend ? 'ready' : 'offline' },
     call: payload => backend ? callSessionRelay(backend, payload) : Promise.reject(new Error('DSH is offline')),
@@ -40,9 +40,17 @@ async function serve(directory: string) {
   const server = tls ? https(tls, handler) : http(handler)
   const instance = randomUUID(), address = binding(initial)
   let inTick = false
-  function end() { clearInterval(timer); server.close(); server.closeAllConnections() }
+  let ended = false
+  const restartWindow = 60_000
+  function end() {
+    if (ended) return
+    ended = true
+    clearInterval(timer)
+    server.close()
+    server.closeAllConnections()
+  }
   async function tick() {
-    if (inTick) return
+    if (inTick || ended) return
     inTick = true
     try {
       const prefs = (await store.load()).preferences
@@ -51,7 +59,8 @@ async function serve(directory: string) {
       backend = current && pidAlive(current.pid) && Number.isInteger(current.port) && current.port > 0 &&
         current.port <= 65535 && /^[a-f0-9]{64}$/.test(current.token) ? current : undefined
       const phase = await readDesktop<DesktopTransition>(directory, desktopTransitionFile)
-      transition = phase && (!backend || phase.phase === 'restarting') ? phase : undefined
+      transition = phase?.phase === 'restarting' && Date.now() - phase.timestamp < restartWindow ? phase : undefined
+      if (!backend && !transition) { end(); return }
       await storeDesktop(directory, desktopListenerFile, { pid: process.pid, instance, binding: address, timestamp: Date.now() })
     } finally { inTick = false }
   }

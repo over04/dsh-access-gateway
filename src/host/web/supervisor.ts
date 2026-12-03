@@ -61,6 +61,7 @@ async function supervise(config: Launch) {
   let backend: Backend | undefined
   let task: Restart | undefined
   let closed = false
+  let releaseTimer: NodeJS.Timeout | undefined
   const mobile = config.gatewayDir && isAbsolute(config.gatewayDir) ? mobileHandler(config.gatewayDir, {
     phase: () => task?.phase === 'failed' ? { phase: 'failed', lines: task.lines }
       : task && task.phase !== 'ready' ? { phase: 'restarting', lines: task.lines }
@@ -119,6 +120,7 @@ async function supervise(config: Launch) {
   const close = () => {
     if (closed) return
     closed = true
+    clearTimeout(releaseTimer)
     if (child?.connected) child.send({ type: 'stop' }, () => {})
     server.close()
     server.closeAllConnections()
@@ -128,6 +130,7 @@ async function supervise(config: Launch) {
 
   const start = async (first: boolean, restart?: Restart) => {
     if (closed) return
+    clearTimeout(releaseTimer)
     const token = random()
     if (restart) restart.phase = 'starting'
     const proc = spawn(process.execPath, launchArgs(config, first), {
@@ -165,7 +168,15 @@ async function supervise(config: Launch) {
       proc.once('error', onError).once('exit', onExit).on('message', onMessage)
     })
     proc.on('error', () => {})
-    proc.once('exit', () => { if (child === proc) { child = undefined; backend = undefined } })
+    proc.once('exit', () => {
+      if (child !== proc) return
+      const wasServing = backend !== undefined
+      child = undefined
+      backend = undefined
+      // Initial launch owns its recovery path. Only an accepted restart may
+      // keep the public port open while the previous backend is gone.
+      if (wasServing && task?.phase !== 'stopping') close()
+    })
     try {
       const endpoint = await ready
       if (restart) restart.phase = 'checking'
@@ -182,8 +193,10 @@ async function supervise(config: Launch) {
       if (restart) restart.phase = 'ready'
     } catch (error) {
       const message = redact(error instanceof Error ? error.message : String(error))
-      if (restart) failTask(restart, message)
-      else process.stderr.write(`DSH restart assistant: ${message}\n`)
+      if (restart) {
+        failTask(restart, message)
+        releaseTimer = setTimeout(() => { if (task === restart && !backend) close() }, seconds(30))
+      } else process.stderr.write(`DSH restart assistant: ${message}\n`)
       if (proc.connected) proc.send({ type: 'stop' }, () => {})
       // A failed first takeover must not hold P indefinitely with no recovery.
       if (first) {
