@@ -57,22 +57,27 @@ async function attach(port: number): Promise<Browser> {
     return chromium.connectOverCDP(url, { timeout: 2_000 })
   })
 }
-type InstalledStatus = { instance?: unknown; supported?: unknown }
+type InstalledStatus = { instance?: unknown; supported?: unknown; desktop?: unknown }
 async function livePage(browser: Browser): Promise<{ page: Page; status: InstalledStatus; http: number }> {
+  const reported = new Set<string>()
   return waitFor('official Desktop workspace and plugin endpoint', async () => {
     for (const p of browser.contexts().flatMap(c => c.pages())) {
       // Fresh workspaces may show the official welcome window. No account is used.
+      const type = p.url().startsWith('dsh-app://app/') ? 'native workspace'
+        : (p.url().startsWith('dsh-app://shell/') || (p.url().startsWith('file:') && p.url().endsWith('/welcome.html'))) ? 'welcome' : 'loading'
+      if (!reported.has(type)) { reported.add(type); console.log('Saw Desktop target:', type) }
       const skip = p.getByRole('button', { name: /Set up later|稍后设置|稍后配置/i })
-      if (await skip.first().isVisible()) { await skip.first().click(); continue }
+      if (await skip.first().isVisible()) { await skip.first().click({ timeout: 2_000 }); continue }
       if (p.url().startsWith('dsh-app://shell/') || (p.url().startsWith('file:') && p.url().endsWith('/welcome.html'))) {
         const apiKey = p.getByRole('button', { name: /^(Add API Key|添加 API Key|添加 API 密钥)$/i })
-        if (await apiKey.first().isVisible()) await apiKey.first().click()
+        if (await apiKey.first().isVisible()) await apiKey.first().click({ timeout: 2_000 })
         continue
       }
       if (!p.url().startsWith('dsh-app://app/')) continue
       const status = await p.evaluate(async path => {
-        const response = await fetch(path, { cache: 'no-store', credentials: 'same-origin' })
-        return { status: await response.json().catch(() => ({})), http: response.status }
+        const response = await fetch(path, { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(2_000) })
+        const { instance, supported, desktop } = await response.json().catch(() => ({})) as InstalledStatus
+        return { status: { instance, supported, desktop }, http: response.status }
       }, endpoint)
       // The shell can navigate to the workspace before the Host is ready.
       if (status.http === 503) throw new Error('Official Desktop Host is not ready (HTTP 503)')
@@ -84,7 +89,7 @@ function hostPids(app: number): Processes | undefined {
   const hosts = processes().filter(row => row.ppid === app && /dsh-desktop-host[\\/]lib[\\/]index\.js/.test(row.command))
   if (hosts.length === 1) return { app, host: hosts[0]!.pid }
 }
-test('signed official Desktop: real application and Host restart', { timeout: 240_000 }, async () => {
+test('signed official Desktop: forced restart replaces the exact app and Host and reopens the session', { timeout: 300_000 }, async () => {
   const bin = process.env.DSH_DESKTOP_BIN
   const cli = process.env.DSH_DESKTOP_CLI
   assert.ok(bin && cli, 'Official Desktop fixture must be installed')
@@ -93,6 +98,7 @@ test('signed official Desktop: real application and Host restart', { timeout: 24
   const env = { ...process.env, DSH_HOME: join(dir, 'dsh'), DSH_DESKTOP_USER_DATA_DIR: userData,
     DEEPSEEK_API_KEY: 'sk-test-desktop-fixture', DEEPSEEK_BASE_URL: 'http://127.0.0.1:1' }
   const spec = process.env.DSH_PLUGIN_SPEC ?? ('file:' + resolve('.'))
+  if (process.env.CI) assert.match(spec, /^git\+https:\/\/github\.com\/over04\/dsh-universal-restart\.git#[a-f0-9]{40}$/, 'Native CI must install an exact candidate hash')
   const testPids = new Set<number>()
   let browser: Browser | undefined
   try {
@@ -115,7 +121,7 @@ test('signed official Desktop: real application and Host restart', { timeout: 24
     const initial = await attach(port)
     try {
       const browserSession = await initial.newBrowserCDPSession()
-      await browserSession.send('Browser.close').catch(() => {})
+      await Promise.race([browserSession.send('Browser.close').catch(() => {}), sleep(3_000)])
     } catch {}
     try {
       await waitFor('first Desktop process to quit', async () =>
@@ -140,6 +146,9 @@ test('signed official Desktop: real application and Host restart', { timeout: 24
       assert.equal(result.status, 0, 'Packaged Windows Desktop CLI install')
     } else execFileSync(cli, installArgs, { env, stdio: 'inherit', timeout: 90_000 })
     const app = spawn(bin, launchArgs, { env, stdio: 'ignore' })
+    const oldExit = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(done => {
+      app.once('exit', (code, signal) => done({ code, signal }))
+    })
     app.on('error', error => { console.error('Official Desktop launch failed:', error.message) })
     assert.ok(app.pid, 'Official Desktop process launched')
     const appPid = app.pid
@@ -148,23 +157,40 @@ test('signed official Desktop: real application and Host restart', { timeout: 24
     const first = await livePage(browser)
     const original = await waitFor('official Desktop Host PID', async () => hostPids(appPid))
     testPids.add(original.host)
-    console.log('Desktop capability', { platform: process.platform, renderer: 'dsh-app://app/', http: first.http, supported: first.status.supported, ...original })
+    console.log('Desktop capability', { platform: process.platform, renderer: 'dsh-app://app/', http: first.http,
+      desktop: first.status.desktop, supported: first.status.supported, ...original })
     assert.equal(first.http, 200, 'Plugin must load into official Desktop and admit its local renderer')
-    assert.equal(first.status.supported, true, 'Official Desktop Host exposes no compatible restart capability; no forced exit was attempted')
+    assert.equal(first.status.desktop, true, 'Must use the Desktop implementation, not the Web fallback')
+    assert.equal(first.status.supported, true, 'Desktop force restart is unavailable; no process was killed')
+    assert.equal(typeof first.status.instance, 'string', 'Report an opaque Host instance identifier')
+    let restartPosts = 0
+    first.page.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === endpoint) restartPosts += 1
+    })
     const editor = first.page.locator('[data-composer-input][contenteditable="true"]:visible').first()
     const fixtureText = 'Official Desktop restart fixture'
     await editor.fill(fixtureText)
     await editor.press('Enter')
-    await first.page.getByText(fixtureText, { exact: true }).first().waitFor()
+    const originalTranscript = first.page.locator('[data-conversation-scroll]').getByText(fixtureText, { exact: true })
+    await originalTranscript.waitFor({ timeout: 20_000 })
+    const originalUrl = new URL(first.page.url())
+    const originalSessionLink = originalUrl.pathname + originalUrl.search + originalUrl.hash
     const trigger = first.page.locator('button[data-signed-out][aria-haspopup="menu"]:visible').first()
     await trigger.click()
     await first.page.getByRole('menuitem', { name: /^(Restart|重启)$/ }).click()
     const dialog = first.page.getByRole('dialog', { name: /^(Restart DSH\?|重启 DSH？)$/ })
     await dialog.getByRole('button', { name: /^(Cancel|取消)$/ }).click()
-    assert.deepEqual(hostPids(appPid), original, 'Cancel must leave both PIDs unchanged')
+    await dialog.waitFor({ state: 'hidden' })
+    await sleep(800)
+    assert.equal(restartPosts, 0, 'Cancel must send no restart request')
+    assert.deepEqual(hostPids(appPid), original, 'Cancel must leave both exact PIDs unchanged')
     await trigger.click()
     await first.page.getByRole('menuitem', { name: /^(Restart|重启)$/ }).click()
-    await dialog.getByRole('button', { name: /^(Restart|重启)$/ }).click()
+    try { await dialog.getByRole('button', { name: /^(Restart|重启)$/ }).click() }
+    catch (error) {
+      // Force termination can close the Playwright connection before click settles.
+      if (!(error instanceof Error) || !/closed|disconnected/i.test(error.message)) throw error
+    }
     const newPair = await waitFor('new official Desktop and Host PIDs', async () => {
       const list = processes()
       if (list.some(row => row.pid === original.app || row.pid === original.host)) return
@@ -172,19 +198,44 @@ test('signed official Desktop: real application and Host restart', { timeout: 24
         && !row.command.includes('--type='))
       return owner && hostPids(owner.pid)
     })
+    testPids.delete(original.app)
+    testPids.delete(original.host)
     testPids.add(newPair.app)
     testPids.add(newPair.host)
+    assert.notEqual(newPair.app, original.app)
+    assert.notEqual(newPair.host, original.host)
+    const ended = await oldExit
+    if (process.platform === 'darwin') assert.equal(ended.signal, 'SIGKILL', 'macOS app must be force-terminated')
+    else assert.ok(ended.signal !== null || (ended.code !== null && ended.code !== 0),
+      'Windows app must not exit through its normal graceful code 0 path')
+    assert.equal(restartPosts, 1, 'Only the confirmed action submitted a restart request')
     const reopened = await attach(port)
     browser = reopened
     const next = await livePage(reopened)
+    assert.equal(next.http, 200)
+    assert.equal(next.status.desktop, true)
+    assert.equal(typeof next.status.instance, 'string')
     assert.notEqual(next.status.instance, first.status.instance)
-    const session = next.page.getByText(fixtureText, { exact: true }).first()
-    await session.waitFor({ timeout: 30_000 })
-    if (!(await next.page.locator('[data-conversation-scroll]').getByText(fixtureText, { exact: true }).count())) {
+    const reopenedTranscript = next.page.locator('[data-conversation-scroll]').getByText(fixtureText, { exact: true })
+    let automatic = false
+    try {
+      await reopenedTranscript.waitFor({ timeout: 6_000 })
+      automatic = true
+    } catch {
+      // Explicitly reopen the saved conversation if Desktop restored its home screen.
+      const session = next.page.getByText(fixtureText, { exact: true }).first()
+      await session.waitFor({ timeout: 20_000 })
       await session.click()
+      await reopenedTranscript.waitFor({ timeout: 20_000 })
     }
-    await next.page.locator('[data-conversation-scroll]').getByText(fixtureText, { exact: true }).waitFor()
-    console.log('Official Desktop restarted', { original, relaunched: newPair, session: 'reopened' })
+    if (originalSessionLink !== '/') {
+      const url = new URL(next.page.url())
+      assert.equal(url.pathname + url.search + url.hash, originalSessionLink, 'Reopened exact session route')
+    }
+    console.log('Official Desktop force restart verified', {
+      original, relaunched: newPair, oldAppExit: ended,
+      session: automatic ? 'restored automatically' : 'reopened from saved history',
+    })
   } finally {
     await browser?.close().catch(() => {})
     for (const pid of [...testPids].reverse()) {

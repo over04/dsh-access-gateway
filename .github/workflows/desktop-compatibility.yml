@@ -62,5 +62,5 @@ jobs:
           printf 'DSH_DESKTOP_BIN=%s\nDSH_DESKTOP_CLI=%s\n' "$bin" "$cli" >> "$GITHUB_ENV"
       - name: Verify official Desktop restart via UI
         env:
-          DSH_PLUGIN_SPEC: git+https://github.com/over04/dsh-universal-restart.git#7a5ab521c78751fd9fa335a5a278e4aecee30e92
+          DSH_PLUGIN_SPEC: git+https://github.com/over04/dsh-universal-restart.git#b01d6e05c46edca5378e394ce8a1a122491d153e
         run: node --test tests/dsh-desktop.e2e.ts
