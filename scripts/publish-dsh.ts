@@ -8,7 +8,8 @@ const START_DEV = '764f6bf8fddf1e5e1ea649c73d233adbcbf4a6a6'
 const BASELINE: [number, number, number] = [0, 1, 0]
 const DIST = 'refs/heads/dist'
 const TRACKING_DIST = 'refs/remotes/origin/dist'
-const CATALOG = 'dsh-distributions.json'
+const PACKAGE = 'dsh-access-gateway'
+const CATALOG = 'dsh-distributions.' + PACKAGE + '.json'
 const OID = /^[a-f0-9]{40}$/
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-dev\.([1-9]\d*))?$/
 const MANIFEST = 'package.json'
@@ -23,7 +24,7 @@ const IDENTITY = {
 
 type VersionBase = [number, number, number]
 type Channel = 'main' | 'dev'
-type Metadata = { version?: string; packages?: Record<string, { version?: string }> }
+type Metadata = { name?: string; version?: string; packages?: Record<string, { name?: string; version?: string }> }
 type Entry = { version: string; source: string; commit: string }
 type RecordRow = Omit<Entry, 'commit'> & { base: VersionBase; preview?: number; channel: Channel; releaseCommit: string }
 type Options = { cwd?: string; devBase?: string; bootstrapPreview?: boolean; allowStable?: boolean; approvedSource?: string; log?: (message: string) => void }
@@ -63,7 +64,7 @@ export function publish({ cwd = process.cwd(), devBase = START_DEV, bootstrapPre
   const remoteTip = git(['ls-remote', '--heads', 'origin', DIST]).split(/\s+/)[0]
   if (remoteTip) git(['fetch', '--no-tags', 'origin', DIST + ':' + TRACKING_DIST])
   let dist = remoteTip ? git(['rev-parse', TRACKING_DIST]) : ''
-  const oldReleases = dist ? read<{ format: unknown; releases: Entry[] }>(dist, CATALOG) : null
+  const oldReleases = dist && git(['ls-tree', dist, '--', CATALOG]) ? read<{ format: unknown; releases: Entry[] }>(dist, CATALOG) : null
   if (oldReleases !== null && (oldReleases.format !== 1 || !Array.isArray(oldReleases.releases))) {
     throw Error('Invalid DSH distribution catalog')
   }
@@ -90,7 +91,9 @@ export function publish({ cwd = process.cwd(), devBase = START_DEV, bootstrapPre
       throw Error('Invalid or orphaned distribution lineage: ' + version)
     }
     const lock = read<Metadata>(releaseCommit, LOCK)
-    if (read<Metadata>(releaseCommit, MANIFEST).version !== version || lock.version !== version || lock.packages?.['']?.version !== version) {
+    const manifest = read<Metadata>(releaseCommit, MANIFEST)
+    if (manifest.name !== PACKAGE || lock.name !== PACKAGE || lock.packages?.['']?.name !== PACKAGE ||
+      manifest.version !== version || lock.version !== version || lock.packages?.['']?.version !== version) {
       throw Error('Distribution package version mismatch: ' + version)
     }
     if (publishedByChannel[channel].has(source)) throw Error('Duplicated distribution source: ' + source)
@@ -102,17 +105,19 @@ export function publish({ cwd = process.cwd(), devBase = START_DEV, bootstrapPre
     const releases = records.map(({version, source, releaseCommit}) => ({version, source, commit:releaseCommit}))
     const env = IDENTITY
     const blob = git(['hash-object', '-w', '--stdin'], {input:JSON.stringify({format:1,releases}, null, 2) + '\n', env})
-    const tree = git(['mktree'], {input:'100644 blob ' + blob + '\t' + CATALOG + '\n', env})
+    const existingFiles = dist ? lines(git(['ls-tree', dist])).filter(entry => entry.split('\t')[1] !== CATALOG) : []
+    const entries = [...existingFiles, '100644 blob ' + blob + '\t' + CATALOG]
+    const tree = git(['mktree'], {input: entries.join('\n') + '\n', env})
     const parents = [...new Set([dist, ...keepReachable].filter(Boolean))].flatMap(parent => ['-p', parent])
     const next = git(['commit-tree', tree, ...parents], {env, input:'Update DSH distribution catalog\n'})
     git(['push', 'origin', next + ':' + DIST])
     dist = next
   }
-  if (!dist) saveCatalog(records.map(row => row.releaseCommit))
+  if (!dist) saveCatalog([])
 
   const hasRuntime = (source: string) => {
     const paths = new Set(lines(git(['ls-tree', '-r', '--name-only', source, '--', ...RUNTIME])))
-    return RUNTIME.every(path => paths.has(path))
+    return RUNTIME.every(path => paths.has(path)) && read<Metadata>(source, MANIFEST).name === PACKAGE
   }
   const runtimeFingerprint = (source: string) => {
     const manifest = read<Metadata>(source, MANIFEST)

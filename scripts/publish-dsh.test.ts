@@ -22,7 +22,7 @@ test('only publishes runtime changes, catches up pending snapshots, advances sta
     return git(source, 'rev-parse', 'HEAD')
   }
   function check(row, version, parent) {
-    const catalog = JSON.parse(git(remote, 'show', 'refs/heads/dist:dsh-distributions.json'))
+    const catalog = JSON.parse(git(remote, 'show', 'refs/heads/dist:dsh-distributions.dsh-access-gateway.json'))
     const tag = catalog.releases.find(row => row.version === version).commit
     assert.equal(tag, row.releaseCommit)
     git(remote, 'merge-base', '--is-ancestor', tag, 'refs/heads/dist')
@@ -45,6 +45,11 @@ test('only publishes runtime changes, catches up pending snapshots, advances sta
     write('README.md', '# DSH\n')
     const boot = commit('workflow setup only')
     git(source, 'push', 'origin', 'main')
+    git(source, 'checkout', '-b', 'dist')
+    write('dsh-distributions.json', '{"format":1,"releases":[{"version":"0.1.0-dev.1"}]}\n')
+    const legacy = commit('legacy catalog')
+    git(source, 'push', 'origin', 'dist')
+    git(source, 'checkout', 'main')
     git(source, 'checkout', '-b', 'dev')
     mkdirSync(join(source, 'lib/host'), { recursive: true })
     mkdirSync(join(source, 'lib/client'), { recursive: true })
@@ -52,8 +57,8 @@ test('only publishes runtime changes, catches up pending snapshots, advances sta
     write('lib/host/index.js', 'export default {}\n')
     write('lib/client/index.js', '// baseline\n')
     write('cordis.patch.yml', 'patch: true\n')
-    write('package.json', JSON.stringify({ name: 'dsh-mobile-enhancements', version: '0.1.0' }, null, 2) + '\n')
-    write('package-lock.json', JSON.stringify({ name: 'dsh-mobile-enhancements', version: '0.1.0', packages: { '': { version: '0.1.0' } } }, null, 2) + '\n')
+    write('package.json', JSON.stringify({ name: 'dsh-access-gateway', version: '0.1.0' }, null, 2) + '\n')
+    write('package-lock.json', JSON.stringify({ name: 'dsh-access-gateway', version: '0.1.0', packages: { '': { name: 'dsh-access-gateway', version: '0.1.0' } } }, null, 2) + '\n')
     const devBase = commit('old dev snapshot')
     git(source, 'push', 'origin', 'dev')
     const run = (allowStable = false) => publish({ cwd: source, devBase, allowStable, log() {} })
@@ -67,6 +72,10 @@ test('only publishes runtime changes, catches up pending snapshots, advances sta
     commit('only update automation notes on dev')
     git(source, 'push', 'origin', 'dev')
     assert.deepEqual(run(), [], 'docs, tests and automation notes do not emit a preview')
+    const gatewayManifest = git(source, 'show', 'HEAD:package.json') + '\n'
+    write('package.json', gatewayManifest.replace('dsh-access-gateway', 'legacy-plugin'))
+    commit('historical snapshot from another package')
+    write('package.json', gatewayManifest)
     write('lib/client/index.js', '// preview first\n')
     write('README.md', '# DSH feature\n')
     const first = commit('first preview includes docs')
@@ -87,7 +96,7 @@ test('only publishes runtime changes, catches up pending snapshots, advances sta
     const firstStable = git(source, 'rev-parse', 'HEAD')
     git(source, 'push', 'origin', 'main')
     assert.deepEqual(run(), [], 'merging to main never publishes a stable version without approval')
-    assert.equal(JSON.parse(git(remote, 'show', 'refs/heads/dist:dsh-distributions.json')).releases.some(row => !row.version.includes('-')), false)
+    assert.equal(JSON.parse(git(remote, 'show', 'refs/heads/dist:dsh-distributions.dsh-access-gateway.json')).releases.some(row => !row.version.includes('-')), false)
     assert.throws(() => publish({ cwd: source, devBase, allowStable: true, approvedSource: boot, log() {} }), /Main changed since approval/)
     const stable = run(true)
     assert.equal(stable.length, 1)
@@ -118,6 +127,8 @@ test('only publishes runtime changes, catches up pending snapshots, advances sta
     for (const ref of ['refs/heads/main', 'refs/heads/dev']) {
       assert.equal(JSON.parse(git(remote, 'show', ref + ':package.json')).version, '0.1.0')
     }
+    assert.equal(git(remote, 'show', 'refs/heads/dist:dsh-distributions.json'),
+      git(source, 'show', legacy + ':dsh-distributions.json'))
     assert.equal(git(remote, 'tag', '--list'), '', 'no tags required for new distributions')
     assert.equal(git(source, 'status', '--short'), '')
   } finally {
