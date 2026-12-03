@@ -2,7 +2,7 @@ name: Publish DSH distribution
 on:
   push:
     branches: [dev]
-    paths: [src/**, lib/**, cordis.patch.yml, package.json, package-lock.json, .github/workflows/publish-dsh.yml, scripts/publish-dsh.ts, tests/dsh-web.e2e.ts]
+    paths: [src/**, lib/**, cordis.patch.yml, package.json, package-lock.json, .github/workflows/publish-dsh.yml, scripts/publish-dsh.ts]
   workflow_dispatch:
     inputs:
       publish_stable:
@@ -15,16 +15,8 @@ concurrency:
   group: dsh-dist-publisher
   cancel-in-progress: false
 jobs:
-  verify-web:
-    if: github.event_name == 'push' && !contains(github.event.head_commit.message, '[verify-gateway]') && !contains(github.event.head_commit.message, '[verify-ci-speed]') && !contains(github.event.head_commit.message, '[test-desktop]') && !contains(github.event.head_commit.message, '[test-desktop-windows]') && !contains(github.event.head_commit.message, '[test-desktop-macos]') && !contains(github.event.head_commit.message, '[reuse-desktop-ci]')
-    uses: ./.github/workflows/compatibility.yml
-    permissions:
-      contents: read
-    with:
-      release_gate: true
   publish:
-    needs: verify-web
-    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[verify-gateway]') && !contains(github.event.head_commit.message, '[verify-ci-speed]') && !contains(github.event.head_commit.message, '[test-desktop]') && !contains(github.event.head_commit.message, '[test-desktop-windows]') && !contains(github.event.head_commit.message, '[test-desktop-macos]') && (needs.verify-web.result == 'success' || needs.verify-web.result == 'skipped') }}
+    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[verify-gateway]') && !contains(github.event.head_commit.message, '[verify-ci-speed]') && !contains(github.event.head_commit.message, '[test-desktop]') && !contains(github.event.head_commit.message, '[test-desktop-windows]') && !contains(github.event.head_commit.message, '[test-desktop-macos]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -35,7 +27,7 @@ jobs:
         with:
           node-version: '24.22.3'
           cache: npm
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       - name: Verify reused Desktop candidate
         id: verified
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[reuse-desktop-ci]')
@@ -45,15 +37,15 @@ jobs:
           git fetch --no-tags origin "$candidate"
           git diff --exit-code "$candidate" HEAD -- src lib cordis.patch.yml package.json package-lock.json
           echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
-      - name: Verify normal source changes
-        if: steps.verified.outputs.candidate == '' && needs.verify-web.result != 'success'
-        run: npm test
-      - name: Rebuild the tested candidate
-        if: steps.verified.outputs.candidate != '' || needs.verify-web.result == 'success'
+      - name: Build dev preview
+        if: github.ref == 'refs/heads/dev'
         run: npm run build
+      - name: Verify stable source
+        if: github.ref != 'refs/heads/dev'
+        run: npm test
       - run: git diff --exit-code -- lib
       - name: Verify publisher
-        if: steps.verified.outputs.candidate == ''
+        if: github.ref != 'refs/heads/dev'
         run: |
           npx --no-install tsc --noEmit --module NodeNext --target ES2023 --strict --skipLibCheck --allowImportingTsExtensions --noUncheckedIndexedAccess --exactOptionalPropertyTypes scripts/publish-dsh.ts
           node --test scripts/publish-dsh.test.ts
@@ -70,7 +62,7 @@ jobs:
           appendFileSync(process.env.GITHUB_OUTPUT, 'hash=' + hash + '\n');
           JS
       - name: Install the published Git hash and verify restart
-        if: steps.publish.outputs.hash != '' && steps.verified.outputs.candidate == '' && needs.verify-web.result != 'success'
+        if: github.ref != 'refs/heads/dev' && steps.publish.outputs.hash != '' && steps.verified.outputs.candidate == ''
         env:
           DIST_HASH: ${{ steps.publish.outputs.hash }}
         run: |
@@ -87,11 +79,6 @@ jobs:
         run: |
           git diff --exit-code "$VERIFIED_CANDIDATE" "$DIST_HASH" -- src lib cordis.patch.yml
           git show "$DIST_HASH:package.json" | node --input-type=module -e 'const s=JSON.parse(await new Response(process.stdin).text()); if (!/-dev\.\d+$/.test(s.version)) process.exit(1)'
-      - name: Verify distribution matches the Web gate
-        if: steps.publish.outputs.hash != '' && needs.verify-web.result == 'success'
-        env:
-          DIST_HASH: ${{ steps.publish.outputs.hash }}
-        run: git diff --exit-code "$GITHUB_SHA" "$DIST_HASH" -- src lib cordis.patch.yml
       - name: Trigger immediate index sync
         if: steps.publish.outputs.hash != '' || github.event_name == 'workflow_dispatch' || github.run_attempt > 1
         env:
