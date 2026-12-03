@@ -50,6 +50,11 @@
       "version": "0.1.0-dev.10",
       "source": "73c0dfe40b4aa2f78e48c8e883bb78b8dbbaa9e9",
       "commit": "1f5426506c4f176bc750bcfe3bdae554357b716a"
+    },
+    {
+      "version": "0.1.0-dev.11",
+      "source": "e658b7ea931d8eacb60b24e4cc3e55c47ee9f190",
+      "commit": "84ff58385fe4e293a96da6df03f403b70c652dcf"
     }
   ]
 }
