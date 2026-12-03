@@ -8,14 +8,14 @@
 | 功能 | 说明与实拍 |
 | --- | --- |
 | **Web 重启** | 确认后重启 `dsh web`，浏览器重新连接原会话。<br><a href="docs/screenshots/web-restart.webp"><img src="docs/screenshots/web-restart.webp" alt="DSH Web 左下角重启菜单与确认弹窗" width="440"></a> |
-| **Desktop 重启** | 通过桌面客户端提供的重启接口重新启动应用和 Host。验证状态见兼容性报告。 |
+| **Desktop 重启** | 确认后直接强制结束当前桌面应用和它的 Host，再启动原应用。 |
 
 ## Git 安装
 
-在 DSH「插件 → 发现」中选择「DSH 跨平台重启」的预览版。通过 Git 安装首个预览版 `0.1.0-dev.1`：
+在 DSH「插件 → 发现」中选择「DSH 跨平台重启」的预览版。通过 Git 安装时，使用[索引](https://github.com/over04/plugin-index/blob/main/dsh-index.json)记录的预览版提交哈希：
 
 ```text
-git+https://github.com/over04/dsh-universal-restart.git#7a5ab521c78751fd9fa335a5a278e4aecee30e92
+git+https://github.com/over04/dsh-universal-restart.git#<提交哈希>
 ```
 
 [兼容性报告](docs/dev/compatibility.md) · [开发文档](docs/dev/README.md)

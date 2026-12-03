@@ -27,9 +27,24 @@ jobs:
           node-version: '24.22.3'
           cache: npm
       - run: npm ci
-      - run: npm test
+      - name: Verify reused Desktop candidate
+        id: verified
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[reuse-desktop-ci]')
+        run: |
+          candidate="$(git show -s --format=%B HEAD | sed -n 's/^Verified-Desktop-Candidate: //p')"
+          [[ "$candidate" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags origin "$candidate"
+          git diff --exit-code "$candidate" HEAD -- src lib cordis.patch.yml package.json package-lock.json
+          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+      - name: Verify normal source changes
+        if: steps.verified.outputs.candidate == ''
+        run: npm test
+      - name: Rebuild the tested candidate
+        if: steps.verified.outputs.candidate != ''
+        run: npm run build
       - run: git diff --exit-code -- lib
       - name: Verify publisher
+        if: steps.verified.outputs.candidate == ''
         run: |
           npx --no-install tsc --noEmit --module NodeNext --target ES2023 --strict --skipLibCheck --allowImportingTsExtensions --noUncheckedIndexedAccess --exactOptionalPropertyTypes scripts/publish-dsh.ts
           node --test scripts/publish-dsh.test.ts
@@ -46,7 +61,7 @@ jobs:
           appendFileSync(process.env.GITHUB_OUTPUT, 'hash=' + hash + '\n');
           JS
       - name: Install the published Git hash and verify restart
-        if: steps.publish.outputs.hash != ''
+        if: steps.publish.outputs.hash != '' && steps.verified.outputs.candidate == ''
         env:
           DIST_HASH: ${{ steps.publish.outputs.hash }}
         run: |
@@ -55,6 +70,14 @@ jobs:
           npx playwright install --with-deps chromium
           export DSH_CLI="$RUNNER_TEMP/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
           DSH_PLUGIN_SPEC="git+https://github.com/over04/dsh-universal-restart.git#$DIST_HASH" npm run test:web
+      - name: Verify distribution contains the tested runtime
+        if: steps.publish.outputs.hash != '' && steps.verified.outputs.candidate != ''
+        env:
+          DIST_HASH: ${{ steps.publish.outputs.hash }}
+          VERIFIED_CANDIDATE: ${{ steps.verified.outputs.candidate }}
+        run: |
+          git diff --exit-code "$VERIFIED_CANDIDATE" "$DIST_HASH" -- src lib cordis.patch.yml
+          git show "$DIST_HASH:package.json" | node --input-type=module -e 'const s=JSON.parse(await new Response(process.stdin).text()); if (!/-dev\.\d+$/.test(s.version)) process.exit(1)'
       - name: Trigger immediate index sync
         if: steps.publish.outputs.hash != '' || github.event_name == 'workflow_dispatch' || github.run_attempt > 1
         env:
