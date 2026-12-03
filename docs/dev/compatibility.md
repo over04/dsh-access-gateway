@@ -5,8 +5,8 @@
 | Windows Server 2025 x64 | Web（Chromium） | 0.2.2-rc.5、0.2.3-alpha.3 | 通过 |
 | macOS 15 ARM64 | Web（Chromium） | 0.2.2-rc.5、0.2.3-alpha.3 | 通过 |
 | Ubuntu 24.04 x64 | Web（Chromium） | 0.2.2-rc.5、0.2.3-alpha.3 | 通过 |
-| Windows x64 | 官方 Desktop | 0.2.2-rc.5 | [原生验证](https://github.com/over04/dsh-universal-restart/actions/runs/47046356945/job/144046981087)：插件已加载，未提供重启能力 |
-| macOS ARM64 | 官方 Desktop | 0.2.2-rc.5 | 安装包未提供插件重启接口；[原生界面验证](https://github.com/over04/dsh-universal-restart/actions/runs/47046826125)进行中 |
+| Windows x64 | 官方 Desktop | 0.2.2-rc.5 | [强制重启通过](https://github.com/over04/dsh-universal-restart/actions/runs/47048942032) |
+| macOS ARM64 | 官方 Desktop | 0.2.2-rc.5 | [强制重启通过](https://github.com/over04/dsh-universal-restart/actions/runs/47048407678/job/144053849909) |
 
 [三平台 Web 测试记录](https://github.com/over04/dsh-universal-restart/actions/runs/47044324647)
 
@@ -14,6 +14,6 @@ Web 测试使用隔离的 DSH 配置和本机入口。分别检查未登录请�
 
 首个预览版 `0.1.0-dev.1` 已按[分发提交](https://github.com/over04/dsh-universal-restart/commit/7a5ab521c78751fd9fa335a5a278e4aecee30e92)安装，并在 Linux Web 上通过重启回归。
 
-首版测试覆盖 DSH 0.2.2-rc.5 和 0.2.3-alpha.3。其他 0.2 版本未实测；早于 0.2.2-rc.5 的版本不在清单声明范围内。
+Web 验收覆盖 DSH 0.2.2-rc.5 和 0.2.3-alpha.3；其他 0.2 版本未实测。
 
-Windows 和 macOS 均核对了官方发布源的 SHA-512 和实际安装包。桌面主进程的重启逻辑未开放为 Host 插件接口。当前预览版不会在没有兼容接口的 Desktop 上显示重启入口。[安装包实测记录](https://github.com/over04/dsh-universal-restart/actions/runs/47045829829)
+Desktop 使用官方安装包。取消不发出重启请求；确认后旧应用和 Host 被强制结束，新应用及 Host 均使用新 PID，原会话可重新打开。
