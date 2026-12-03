@@ -1,8 +1,9 @@
+import type { RestartTrace } from './gateway/listener-state.js'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import type { DesktopTarget } from './desktop-processes.js'
 
-export async function stageDesktopRestart(target: DesktopTarget): Promise<() => void> {
+export async function stageDesktopRestart(target: DesktopTarget, trace?: RestartTrace): Promise<() => void> {
   const helper = spawn(target.executable, [fileURLToPath(new URL('./force-desktop-helper.js', import.meta.url))], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, detached: true, windowsHide: true, shell: false,
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
@@ -23,7 +24,7 @@ export async function stageDesktopRestart(target: DesktopTarget): Promise<() => 
         failed(new Error('Desktop installation did not match its Host'))
       }
     })
-    helper.send({ appPid: target.appPid, hostPid: target.hostPid }, error => { if (error) failed(error) })
+    helper.send({ appPid: target.appPid, hostPid: target.hostPid, trace }, error => { if (error) failed(error) })
   })
   return () => {
     if (!helper.connected) return

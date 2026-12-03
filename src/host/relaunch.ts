@@ -1,3 +1,4 @@
+import type { RestartTrace } from './gateway/listener-state.js'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
@@ -26,7 +27,7 @@ export function scheduleGracefulExit(): void {
   }, 250)
 }
 
-export async function stageWebRestart(mode: 'foreground' | 'supervised'): Promise<void> {
+export async function stageWebRestart(mode: 'foreground' | 'supervised', trace?: RestartTrace): Promise<void> {
   if (mode === 'supervised') return
   const helper = spawn(process.execPath, [fileURLToPath(new URL("./wait-and-launch.js", import.meta.url))], {
     detached: true, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
@@ -50,6 +51,6 @@ export async function stageWebRestart(mode: 'foreground' | 'supervised'): Promis
       if (message === 'ready') end()
       else end(new Error('Restart launcher rejected the process configuration'))
     })
-    helper.send({ pid: process.pid, argv: [...process.execArgv, ...process.argv.slice(1)], cwd: process.cwd() })
+    helper.send({ pid: process.pid, argv: [...process.execArgv, ...process.argv.slice(1)], cwd: process.cwd(), trace })
   })
 }

@@ -4,10 +4,11 @@ import { randomUUID } from 'node:crypto'
 import type { GatewayPreferences } from '../../shared/gateway-config.js'
 import { makeNativeProxy, nativePath } from '../web/native-proxy.js'
 import { mobileHandler } from './mobile.js'
+import { progressPage, progressPath } from './restart-page.js'
 import { mobilePrefix } from './mobile-page.js'
 import { SettingsStore } from './settings.js'
-import { backendFile, listenerFile, transitionFile, pidAlive, readListener, storeListener,
-  type ListenerBackend, type ListenerTransition } from './listener-state.js'
+import { backendFile, listenerFile, outputFile, transitionFile, pidAlive, readListener, storeListener,
+  type ListenerBackend, type ListenerTransition, type RestartOutput, type RestartPhase } from './listener-state.js'
 
 export function binding(p: GatewayPreferences): string {
   return String(p.port)
@@ -22,15 +23,44 @@ async function serve(directory: string) {
   const bridge = mobileHandler(directory)
   const proxy = makeNativeProxy()
   const links = new Map<import('node:stream').Duplex | ServerResponse, IncomingMessage>()
+  function liveBackend(current: ListenerBackend | undefined): ListenerBackend | undefined {
+    return current && pidAlive(current.pid) && Number.isInteger(current.port) && current.port > 0 &&
+      current.port <= 65535 && /^[a-f0-9]{64}$/.test(current.token) ? current : undefined
+  }
+  async function snapshot() {
+    const active = await readListener<ListenerTransition>(directory, transitionFile)
+    const native = liveBackend(await readListener<ListenerBackend>(directory, backendFile))
+    const output = active && await readListener<RestartOutput>(directory, outputFile)
+    const log = output && output.restartId === active?.id ? output : undefined
+    const phase: RestartPhase = native && (!active || native.generation !== active.generation) ? 'ready'
+      : log?.phase === 'failed' ? 'failed' : native ? 'stopping' : log?.phase === 'checking' ? 'checking' : 'starting'
+    return {phase, lines: log?.lines ?? [], error: log?.error}
+  }
+  function renderProgress(req: IncomingMessage, res: ServerResponse, phase: RestartPhase) {
+    const nonce = randomUUID()
+    const locale = /^(?:zh)(?:[-;,]|$)/i.test(req.headers['accept-language'] ?? '') ? 'zh' : 'en'
+    res.writeHead(200, {'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+      'Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; frame-ancestors 'none'`})
+    res.end(progressPage({locale,phase},nonce))
+  }
   const handler = async (req: IncomingMessage, res: ServerResponse) => {
     const raw = req.url ?? '/'
-    if (bridge.match(raw)) { await bridge.handle(req,res); return }
+    const pathname = raw.split('?')[0]
+    const progress = pathname === progressPath || pathname === progressPath + '/status'
+    if (!progress && bridge.match(raw)) { await bridge.handle(req,res); return }
     if (!await bridge.allowed(req)) { res.writeHead(403); res.end(); return }
     if (!await bridge.authorize(req)) {
       if (req.method === 'GET' && (req.headers.accept ?? '').includes('text/html')) {
         res.writeHead(303,{Location:mobilePrefix,'Cache-Control':'no-store'});res.end();return
       }
       res.writeHead(401);res.end();return
+    }
+    if (progress && req.method === 'GET') {
+      const state = await snapshot()
+      if (pathname === progressPath) {renderProgress(req,res,state.phase);return}
+      const after = Number(new URL(raw,'http://localhost').searchParams.get('after') ?? 0)
+      res.writeHead(200, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'})
+      res.end(JSON.stringify({...state,lines:state.lines.filter(line => line.id > after)}));return
     }
     if (req.method === 'GET' && raw === '/manifest.webmanifest') {
       res.writeHead(307,{Location:mobilePrefix+'manifest.webmanifest','Cache-Control':'no-store'});res.end();return
@@ -40,8 +70,8 @@ async function serve(directory: string) {
     if (req.method !== 'GET' && req.method !== 'HEAD' && !bridge.samePage(req)) {res.writeHead(403);res.end();return}
     const current=backend
     if (!current) {
-      res.writeHead(503,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Refresh':'2'})
-      res.end(transition ? '<!doctype html><meta charset=utf-8>DSH 正在重启。' : '<!doctype html><meta charset=utf-8>等待 DSH 启动。');return
+      if (req.method === 'GET' && (req.headers.accept ?? '').includes('text/html')) { renderProgress(req,res,(await snapshot()).phase);return }
+      res.writeHead(503,{'Cache-Control':'no-store'});res.end();return
     }
     links.set(res,req)
     res.once('close',()=>links.delete(res))
@@ -78,10 +108,8 @@ async function serve(directory: string) {
       const prefs = (await store.load()).preferences
       if (!prefs.sharing || binding(prefs) !== address) { end(); return }
       const current = await readListener<ListenerBackend>(directory, backendFile)
-      backend = current && pidAlive(current.pid) && Number.isInteger(current.port) && current.port > 0 &&
-        current.port <= 65535 && /^[a-f0-9]{64}$/.test(current.token) ? current : undefined
-      const phase = await readListener<ListenerTransition>(directory, transitionFile)
-      transition = phase?.phase === 'restarting' ? phase : undefined
+      backend = liveBackend(current)
+      transition = await readListener<ListenerTransition>(directory, transitionFile)
       for (const [socket, request] of links) {
         if (!await bridge.allowed(request) || !await bridge.authorize(request)) socket.destroy()
       }

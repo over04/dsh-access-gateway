@@ -116,8 +116,14 @@ function mount(): () => void {
         }
         const res = await fetch(isDesktop ? endpoint : webEndpoint(endpoint), { method: 'POST', headers,
           credentials: 'same-origin', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6500)]) })
-        const { instance } = jsonRecord(await res.json())
+        const { instance, progress } = jsonRecord(await res.json())
         if (res.status !== 202 || typeof instance !== 'string') throw new Error('Restart request was not accepted')
+        if (progress === true) {
+          const address = new URL('/dsh-gateway/restart', location.origin)
+          address.searchParams.set('return', location.pathname + location.search + location.hash)
+          location.replace(address.href)
+          return
+        }
         const deadline = Date.now() + 45_000
         let signedOut = false
         while (Date.now() < deadline && dialog.open && !controller.signal.aborted) {

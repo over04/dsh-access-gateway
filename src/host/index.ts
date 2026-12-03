@@ -1,3 +1,4 @@
+import type { RestartTrace } from './gateway/listener-state.js'
 import { join, isAbsolute } from 'node:path'
 import { data } from './web/protocol.js'
 import { installPushObserver } from './gateway/push.js'
@@ -101,21 +102,22 @@ export function apply(ctx: HostContext): void {
       if (!supported) { answer(409, { error: 'unavailable' }); return }
       if (busy) { answer(409, { error: 'busy' }); return }
       busy = true
+      let trace: RestartTrace | undefined
       try {
+        trace = await listener?.markRestart(web === 'supervised');
         if (desktop) {
-          const force = await stageDesktopRestart(desktop)
-          await listener?.markRestart().catch(() => {})
+          const force = await stageDesktopRestart(desktop, trace)
           // Send the confirmation response first, then command the detached helper.
           res.once('finish', () => setTimeout(force, 100))
-          answer(202, { instance })
+          answer(202, { instance, progress: pairedRequest && !!trace })
           return
         }
         if (web === null) throw new Error('Web restart is unavailable')
-        await stageWebRestart(web)
-        await listener?.markRestart().catch(() => {})
-        answer(202, { instance })
+        await stageWebRestart(web, trace)
+        answer(202, { instance, progress: pairedRequest && !!trace })
         scheduleGracefulExit()
       } catch {
+        await listener?.cancelRestart(trace).catch(() => {})
         busy = false
         answer(503, { error: 'launch-failed' })
       }

@@ -8,8 +8,8 @@ import type { DesktopTarget } from '../desktop-processes.js'
 import { data } from '../web/protocol.js'
 import { binding } from './listener-server.js'
 import { SettingsStore, UnusableSettings } from './settings.js'
-import { backendFile, listenerFile, transitionFile, pidAlive, readListener, storeListener,
-  type ListenerBackend, type ListenerState, type ListenerTransition } from './listener-state.js'
+import { backendFile, listenerFile, outputFile, transitionFile, pidAlive, readListener, storeListener,
+  type ListenerBackend, type ListenerState, type ListenerTransition, type RestartTrace } from './listener-state.js'
 
 export function makeListenerOwner(directory: string, desktop: boolean, lookup: () => DesktopTarget | null, port: () => number | undefined) {
   const token = randomBytes(32).toString('hex'), generation = randomUUID()
@@ -32,6 +32,7 @@ export function makeListenerOwner(directory: string, desktop: boolean, lookup: (
     const loginPath = launch ? '/?' + new URLSearchParams({token:launch.searchParams.get('token')!}).toString() : undefined
     await storeListener(directory, backendFile, { port: backendPort, token, generation, pid: process.pid, loginPath })
     await rm(join(directory, transitionFile), { force: true })
+    await rm(join(directory, outputFile), { force: true })
     const desired = binding(prefs)
     const live = await readListener<ListenerState>(directory, listenerFile)
     if (live?.binding === desired && Date.now() - live.timestamp < 2500 && pidAlive(live.pid)) return
@@ -79,10 +80,17 @@ export function makeListenerOwner(directory: string, desktop: boolean, lookup: (
         }).catch(() => {})
       }
     },
-    markRestart() {
-      const event: ListenerTransition = { phase: 'restarting', timestamp: Date.now(),
-        lines: [{ text: '正在重启 DSH。' }] }
-      return storeListener(directory, transitionFile, event)
+    async markRestart(supervised: boolean): Promise<RestartTrace | undefined> {
+      if (!(await store.load()).preferences.sharing) return
+      const id = randomUUID()
+      await rm(join(directory, outputFile), { force: true })
+      const event: ListenerTransition = { id, generation, supervised }
+      await storeListener(directory, transitionFile, event)
+      return {directory,id}
+    },
+    async cancelRestart(trace: RestartTrace | undefined): Promise<void> {
+      if (trace && (await readListener<ListenerTransition>(directory, transitionFile))?.id === trace.id)
+        await rm(join(directory, transitionFile), {force:true})
     },
   }
 }
