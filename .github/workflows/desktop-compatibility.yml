@@ -1,0 +1,65 @@
+name: Official DSH Desktop compatibility
+on:
+  push:
+    branches: [dev]
+permissions:
+  contents: read
+jobs:
+  installed-desktop:
+    if: contains(github.event.head_commit.message, '[test-desktop]') || contains(github.event.head_commit.message, '[test-desktop-windows]') || contains(github.event.head_commit.message, '[test-desktop-macos]')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(contains(github.event.head_commit.message, '[test-desktop-windows]') && '["windows-2025"]' || contains(github.event.head_commit.message, '[test-desktop-macos]') && '["macos-15"]' || '["windows-2025","macos-15"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.22.3'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install signed official Windows Desktop 0.2.2-rc.5
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'dsh-installer.exe'
+          $directory = Join-Path $env:RUNNER_TEMP 'DSHDesktopOfficial'
+          curl.exe --fail --location --retry 3 --output $file https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.2.2-rc.5-win-x64.exe
+          if ($LASTEXITCODE) { throw 'Official download failed' }
+          $digest = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash $file -Algorithm SHA512).Hash))
+          if ($digest -cne 'fuoQRNZstCSpgmXpmrUrEtx4+dQ0VJg0zkBtMBFqP8E772upeG6Wx3aR+3D2mD57QGCqa+S7u8h5l1x1l6SxIg==') { throw 'Official feed checksum mismatch' }
+          $setup = Start-Process -FilePath $file -ArgumentList "/S /D=$directory" -Wait -PassThru
+          if ($setup.ExitCode) { throw "Official installer exited $($setup.ExitCode)" }
+          $bin = Join-Path $directory 'DeepSeek Harness.exe'
+          $cli = Join-Path $directory 'resources/runtime/cli/bin/dsh.cmd'
+          if (!(Test-Path $bin) -or !(Test-Path $cli)) { throw 'Expected official application/CLI was not installed' }
+          "DSH_DESKTOP_BIN=$bin" >> $env:GITHUB_ENV
+          "DSH_DESKTOP_CLI=$cli" >> $env:GITHUB_ENV
+      - name: Install signed official macOS Desktop 0.2.2-rc.5
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          file="$RUNNER_TEMP/dsh-macos.zip"
+          directory="$RUNNER_TEMP/DSHDesktopOfficial"
+          curl --fail --location --retry 3 --output "$file" https://download.deepseek.com/dsh-desk/bin/mac-arm64/stable/deepseek-harness-0.2.2-rc.5-mac-arm64.zip
+          digest="$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
+          test "$digest" = 'b8IeYHgM1ROXNspHpCkgEgPCqo1ZXOke8A05Utk5xy5yCLyBftHNbLQgngpAC6dZ5BPsow8ci+96OhKtgIInEQ=='
+          mkdir "$directory"
+          ditto -x -k "$file" "$directory"
+          app="$(find "$directory" -maxdepth 2 -type d -name '*.app' -print -quit)"
+          test -n "$app"
+          codesign --verify --strict "$app"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"
+          executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          bin="$app/Contents/MacOS/$executable"
+          cli="$app/Contents/Resources/runtime/cli/bin/dsh"
+          test -x "$bin"
+          test -x "$cli"
+          printf 'DSH_DESKTOP_BIN=%s\nDSH_DESKTOP_CLI=%s\n' "$bin" "$cli" >> "$GITHUB_ENV"
+      - name: Verify official Desktop restart via UI
+        env:
+          DSH_PLUGIN_SPEC: git+https://github.com/over04/dsh-universal-restart.git#${{ github.sha }}
+        run: node --test tests/dsh-desktop.e2e.ts

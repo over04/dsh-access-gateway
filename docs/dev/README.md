@@ -16,3 +16,7 @@ Web 前台模式由辅助进程等待旧进程退出，再以原工作目录、�
 ## Desktop 强制重启
 
 官方 Windows 和 macOS Desktop 的原生菜单确认后，插件启动独立辅助进程，核对当前应用与 Host 的进程身份，然后直接强制结束两者。旧 PID 均退出后，从原安装位置启动应用。此路径不调用 DSH 的正常退出逻辑；Web 仍保持原有的正常退出流程。
+
+## 测试分支
+
+桌面端测试和 Web 测试均从 `dev` 运行。桌面端提交信息使用 `[test-desktop-windows]` 或 `[test-desktop-macos]` 可只测指定平台；`[test-desktop]` 运行两端。指定桌面端测试时不会同时重跑 Web。
