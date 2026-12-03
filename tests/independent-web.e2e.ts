@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { test } from 'node:test'
+import { removeFixture } from './fixtures/remove-fixture.ts'
 
 async function port() {
   return new Promise<number>((resolve,reject)=>{
@@ -93,8 +94,22 @@ test('stock Web stays on its original HTTP listener; explicit sharing uses a sec
     }
     assert.fail('sharing port is still open after DSH died')
   } finally {
-    for(const pid of await knownPids()) try { process.kill(pid,'SIGTERM') } catch {}
-    if(app?.exitCode===null&&app.signalCode===null) app.kill()
-    await rm(root,{recursive:true,force:true})
+    const pids = new Set(await knownPids())
+    if (app?.pid && app.exitCode === null && app.signalCode === null) pids.add(app.pid)
+    const remaining = new Set<number>()
+    for (const pid of pids) {
+      try { process.kill(pid, 'SIGTERM'); remaining.add(pid) } catch {}
+    }
+    const deadline = Date.now() + 4000
+    while (remaining.size && Date.now() < deadline) {
+      for (const pid of remaining) {
+        try { process.kill(pid, 0) }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ESRCH') remaining.delete(pid)
+        }
+      }
+      if (remaining.size) await sleep(100)
+    }
+    await removeFixture(root)
   }
 })
