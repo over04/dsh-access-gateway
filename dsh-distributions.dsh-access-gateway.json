@@ -20,6 +20,11 @@
       "version": "0.1.0-dev.4",
       "source": "5ad6573e7587a5c5a6f099affa4e9aac89714db3",
       "commit": "ce009574983a82bd5c4ea2566220eba0a64c4328"
+    },
+    {
+      "version": "0.1.0-dev.5",
+      "source": "32438df4065edf69a4518dc3447e8c8843bf5b34",
+      "commit": "6e995eda7688a37ffd1e2a88f5a6bc8e614c4b29"
     }
   ]
 }
