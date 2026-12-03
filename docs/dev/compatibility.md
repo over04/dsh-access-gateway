@@ -1,5 +1,20 @@
 # 兼容性报告
 
+## 0.1.0-dev.8
+
+| 运行方式 | DSH 版本 | 结果 |
+| :--- | :--- | :--- |
+| Desktop · Windows | 0.2.2-rc.5 | 通过 |
+| Desktop · macOS | 0.2.2-rc.5 | 通过 |
+| Web · Windows | 0.2.2-rc.5、0.2.3-alpha.3 | 通过 |
+| Web · macOS | 0.2.2-rc.5、0.2.3-alpha.3 | 通过 |
+| Web · Linux | 0.2.2-rc.5、0.2.3-alpha.3 | 通过 |
+
+[Desktop 验证](https://github.com/over04/dsh-access-gateway/actions/runs/47090214156) · [Web 验证](https://github.com/over04/dsh-access-gateway/actions/runs/47090214210)
+
+18 项本地回归通过。局域网使用模拟的私有对端地址验证 HTTP 配对、选择会话与发送；长期授权使用模拟时钟验证旧设备升级、凭证刷新与撤销。
+
+
 ## 本机访问（0.1.0-dev.2）
 
 在未登录的浏览器中直接打开 `127.0.0.1`，验证进入 DSH、设置可用和重启恢复；带反向代理标记的请求仍需要原有验证。
