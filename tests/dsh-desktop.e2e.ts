@@ -230,12 +230,10 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
       const sharingPort = await freePort()
       mobileOrigin = 'http://127.0.0.1:' + sharingPort
       const enabled = await gatewayAdmin(first.page, { revision: previous.data.revision, preferences: {
-        ...previous.data.preferences, desktopPort: sharingPort, sharing: true, allowedHosts: ['127.0.0.1'],
+        ...previous.data.preferences, port: sharingPort, sharing: true, allowedHosts: ['127.0.0.1'],
       } })
       assert.equal(enabled.status, 200, JSON.stringify(enabled))
-      const selected = enabled.data.sessions[0]
-      assert.ok(selected?.id)
-      const issued = await gatewayAdmin(first.page, { action: 'invite', sessionId: selected.id, publicUrl: mobileOrigin })
+      const issued = await gatewayAdmin(first.page, { action: 'pair-code', address: '127.0.0.1' })
       assert.equal(issued.status, 200, JSON.stringify(issued))
       const url = new URL(issued.data.url)
       const invitation = new URLSearchParams(url.hash.slice(1)).get('invite')
@@ -245,6 +243,16 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
       assert.equal(pair.status, 200, await pair.clone().text())
       device = pair.headers.getSetCookie()[0]?.split(';')[0]
       assert.ok(device)
+      const pendingDevice = await fetch(mobileOrigin + '/dsh-gateway/state')
+      assert.equal(pendingDevice.status, 401)
+      const offered = await fetch(mobileOrigin + '/dsh-gateway/sessions', { headers: { Cookie: device } })
+      assert.equal(offered.status, 200)
+      const selected = (await offered.json()).sessions?.[0]
+      assert.ok(selected?.id)
+      const bound = await fetch(mobileOrigin + '/dsh-gateway/session', { method: 'POST', headers: {
+        'Content-Type': 'application/json', Origin: mobileOrigin, 'X-DSH-Gateway-Intent': '1', Cookie: device,
+      }, body: JSON.stringify({ id: selected.id }) })
+      assert.equal(bound.status, 200)
       const prompt = { id: 'native-desktop-gateway-message', text: 'Official Desktop gateway phone message' }
       const send = await fetch(mobileOrigin + '/dsh-gateway/message', { method: 'POST', headers: {
         'Content-Type': 'application/json', Origin: mobileOrigin, 'X-DSH-Gateway-Intent': '1', Cookie: device,

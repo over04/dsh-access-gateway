@@ -2,11 +2,11 @@ name: Official DSH Desktop compatibility
 on:
   push:
     branches: [dev]
+    paths: [src/**, lib/**, tests/dsh-desktop.e2e.ts, package.json, package-lock.json, .github/workflows/desktop-compatibility.yml]
 permissions:
   contents: read
 jobs:
   installed-desktop:
-    if: contains(github.event.head_commit.message, '[verify-gateway]') || contains(github.event.head_commit.message, '[test-desktop]') || contains(github.event.head_commit.message, '[test-desktop-windows]') || contains(github.event.head_commit.message, '[test-desktop-macos]')
     strategy:
       fail-fast: false
       matrix:
@@ -62,5 +62,5 @@ jobs:
       - name: Verify official Desktop restart via UI
         env:
           DSH_PLUGIN_SPEC: git+https://github.com/${{ github.repository }}.git#${{ github.sha }}
-          DSH_GATEWAY_VERIFY: ${{ contains(github.event.head_commit.message, '[verify-gateway]') && '1' || '0' }}
+          DSH_GATEWAY_VERIFY: '1'
         run: node --test tests/dsh-desktop.e2e.ts

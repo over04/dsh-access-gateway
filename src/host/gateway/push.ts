@@ -63,9 +63,8 @@ export class DevicePush {
     if (uuid.test(id)) await rm(join(this.subscriptions, id + '.json'), { force: true })
   }
   async notify(sessionId: string): Promise<void> {
-    const prefs = await new SettingsStore(join(this.directory, 'settings.json')).load()
-    if (!prefs.preferences.sharing) return
-    const active = (await new DeviceBindings(this.directory).list()).filter(device => device.session.id === sessionId)
+    if (!(await new SettingsStore(join(this.directory, 'sharing.json')).load()).preferences.sharing) return
+    const active = (await new DeviceBindings(this.directory).list()).filter(device => device.session?.id === sessionId)
     const subscriptions = await Promise.all(active.map(async device => ({ id: device.id, target:
       parsePush(await load(join(this.subscriptions, device.id + '.json'))) })))
     if (!subscriptions.some(v => v.target)) return

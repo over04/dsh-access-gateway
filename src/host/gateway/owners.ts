@@ -1,10 +1,11 @@
 import { isAbsolute, join } from 'node:path'
+import { isIP } from 'node:net'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { ownerSettingsPath, type GatewayPlatform, type GatewaySettings } from '../../shared/gateway-config.js'
-import { DeviceBindings, validSessionId } from './bindings.js'
+import { ownerSettingsPath, type GatewayPlatform, type GatewaySettings, type GatewayPreferences } from '../../shared/gateway-config.js'
+import { DeviceBindings } from './bindings.js'
 import { mobilePrefix } from './mobile-page.js'
 import { data } from '../web/protocol.js'
-import { SettingsConflict, SettingsStore, UnusableSettings, permitsHost } from './settings.js'
+import { canonicalAuthority, SettingsConflict, SettingsStore, UnusableSettings, permitsHost } from './settings.js'
 
 interface GatewayContext {
   get?(name: string): unknown
@@ -42,24 +43,20 @@ export function installOwnerSettings(
   platform: GatewayPlatform,
   canRead: (req: IncomingMessage, peer: unknown) => boolean,
   canWrite: (req: IncomingMessage) => boolean,
-  apply?: (prefs: GatewaySettings['preferences']) => Promise<void>,
+  apply?: (prefs: GatewayPreferences) => Promise<void>,
 ): void {
   const profile = data(ctx.get?.('profileContext'))
   if (typeof profile.dir !== 'string' || !isAbsolute(profile.dir)) return
   const directory = join(profile.dir, 'dsh-access-gateway')
-  const store = new SettingsStore(join(directory, 'settings.json'))
+  const store = new SettingsStore(join(directory, 'sharing.json'))
   const devices = new DeviceBindings(directory)
-  async function sessions() {
-    const api = data(ctx.get?.('sessionController'))
-    if (typeof api.list !== 'function') return []
-    const result = data(await api.list({}, AbortSignal.timeout(5000)))
-    if (!Array.isArray(result.items)) return []
-    return result.items.map(data).filter(row => validSessionId(row.sessionId) && !row.parentSessionId).slice(0, 100)
-      .map(row => {
-        const titleHint = data(data(row.projections).sessionTitle)
-        const id = String(row.sessionId)
-        return { id, title: typeof titleHint.title === 'string' && titleHint.title.trim() ? titleHint.title : id }
-      })
+  function createEntry(address: string, port: number): URL {
+    const authority = canonicalAuthority(address)
+    if (!authority) throw new UnusableSettings('invalid-share-address')
+    const host = isIP(authority.hostname) === 6 ? '[' + authority.hostname + ']' : authority.hostname
+    const local = authority.hostname === '127.0.0.1' || authority.hostname === 'localhost'
+    const dest = authority.authority === host && (local || isIP(authority.hostname)) ? host + ':' + port : authority.authority
+    return new URL((local ? 'http://' : 'https://') + dest + '/')
   }
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact', path: ownerSettingsPath, auth: 'required',
@@ -69,35 +66,42 @@ export function installOwnerSettings(
       if (req.method === 'POST' && !canWrite(req)) { json(res, 403, { error: 'origin' }); return }
       try {
         const payload = req.method === 'POST' ? data(await readBody(req)) : {}
-        if (payload.action === 'invite') {
+        if (payload.action === 'pair-code') {
           const { preferences } = await store.load()
-          const selected = (await sessions()).find(row => row.id === payload.sessionId)
-          if (!selected || typeof payload.publicUrl !== 'string') throw new UnusableSettings('invalid-invitation-request')
-          const entry = new URL(payload.publicUrl)
-          if (!permitsHost(entry.host, preferences) || entry.username || entry.password || entry.search || entry.hash ||
-              entry.protocol !== 'https:' && !(entry.protocol === 'http:' &&
-                (entry.hostname === 'localhost' || entry.hostname === '127.0.0.1' || entry.hostname === '[::1]'))) {
+          if (!preferences.sharing || typeof payload.address !== 'string' ||
+              payload.address !== '127.0.0.1' && !preferences.allowedHosts.includes(payload.address)) {
             throw new UnusableSettings('invalid-share-address')
           }
-          const invitation = await devices.issue(selected)
+          const entry = createEntry(payload.address, preferences.port)
+          if (entry.protocol !== 'http:' && !permitsHost(entry.host, preferences, 443)) throw new UnusableSettings('invalid-share-address')
+          const invitation = await devices.issue(entry.origin)
           entry.pathname = entry.pathname.replace(/\/$/, '') + mobilePrefix
           entry.hash = new URLSearchParams({ invite: invitation.invitation }).toString()
-          json(res, 200, { url: entry.href, expiresAt: invitation.expiresAt }); return
+          json(res, 200, { url: entry.href, code: invitation.invitation, expiresAt: invitation.expiresAt }); return
         }
         if (payload.action === 'revoke') {
           if (typeof payload.deviceId !== 'string') throw new UnusableSettings('invalid-device')
           await devices.revoke(payload.deviceId)
           json(res, 200, { devices: await devices.list() }); return
         }
-        const saved = req.method === 'GET' ? await store.load() : await (async () => {
-          if (typeof payload.revision !== 'number' || !Number.isSafeInteger(payload.revision)) throw new UnusableSettings('revision')
-          const saved = await store.save(payload.revision, payload.preferences)
-          await apply?.(saved.preferences)
-          return saved
-        })()
-        const body: GatewaySettings = { platform, webPort: platform === 'web' ? Number(process.env.DSH_RESTART_PUBLIC_PORT) || ctx.webServer.port || null : null, ...saved }
-        json(res, 200, { ...body, sessions: saved.preferences.sharing ? await sessions().catch(() => []) : [],
-          devices: saved.preferences.sharing ? await devices.list() : [] })
+        if (req.method === 'POST' && (typeof payload.revision !== 'number' || !Number.isSafeInteger(payload.revision))) {
+          throw new UnusableSettings('revision')
+        }
+        const revision = Number(payload.revision)
+        if (req.method === 'POST' && data(payload.preferences).sharing === true && data(payload.preferences).port === ctx.webServer.port) {
+          throw new UnusableSettings('port-conflicts-with-dsh')
+        }
+        const old = await store.load()
+        const saved = req.method === 'GET' ? old : await store.save(revision, payload.preferences)
+        if (req.method === 'POST') {
+          try { await apply?.(saved.preferences) }
+          catch (error) {
+            await store.save(saved.revision, old.preferences).then(() => apply?.(old.preferences)).catch(() => {})
+            throw error
+          }
+        }
+        const body: GatewaySettings = { platform, nativePort: ctx.webServer.port ?? null, ...saved, devices: await devices.list() }
+        json(res, 200, body)
       } catch (error) {
         if (error instanceof SettingsConflict) json(res, 409, { error: error.message })
         else if (error instanceof UnusableSettings) json(res, 400, { error: error.message })

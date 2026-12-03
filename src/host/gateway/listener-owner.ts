@@ -6,44 +6,44 @@ import { fileURLToPath } from 'node:url'
 import type { GatewayPreferences } from '../../shared/gateway-config.js'
 import type { DesktopTarget } from '../desktop-processes.js'
 import { data } from '../web/protocol.js'
-import { binding } from './desktop-web.js'
+import { binding } from './listener-server.js'
 import { SettingsStore, UnusableSettings } from './settings.js'
-import { desktopBackendFile, desktopListenerFile, desktopTransitionFile, pidAlive, readDesktop, storeDesktop,
-  type DesktopBackend, type DesktopListener, type DesktopTransition } from './desktop-state.js'
+import { backendFile, listenerFile, transitionFile, pidAlive, readListener, storeListener,
+  type ListenerBackend, type ListenerState, type ListenerTransition } from './listener-state.js'
 
-export function makeDesktopHost(directory: string, lookup: () => DesktopTarget | null, port: () => number | undefined) {
+export function makeListenerOwner(directory: string, desktop: boolean, lookup: () => DesktopTarget | null, port: () => number | undefined) {
   const token = randomBytes(32).toString('hex'), generation = randomUUID()
-  const store = new SettingsStore(join(directory, 'settings.json'))
+  const store = new SettingsStore(join(directory, 'sharing.json'))
   let work: Promise<void> = Promise.resolve()
   let disposed = false
   async function refresh(prefs: GatewayPreferences) {
     if (disposed || !prefs.sharing) return
     const backendPort = port()
-    const target = lookup()
-    if (!target || !backendPort) throw new UnusableSettings('desktop-host-unavailable')
-    await storeDesktop(directory, desktopBackendFile, { port: backendPort, token, generation, pid: process.pid })
-    await rm(join(directory, desktopTransitionFile), { force: true })
+    const target = desktop ? lookup() : null
+    if ((desktop && !target) || !backendPort) throw new UnusableSettings('dsh-host-unavailable')
+    await storeListener(directory, backendFile, { port: backendPort, token, generation, pid: process.pid })
+    await rm(join(directory, transitionFile), { force: true })
     const desired = binding(prefs)
-    const live = await readDesktop<DesktopListener>(directory, desktopListenerFile)
+    const live = await readListener<ListenerState>(directory, listenerFile)
     if (live?.binding === desired && Date.now() - live.timestamp < 2500 && pidAlive(live.pid)) return
     // Let a previous listener see the changed settings and release its port.
     if (live && Date.now() - live.timestamp < 2500 && live.binding !== desired) {
       await new Promise<void>(resolve => setTimeout(resolve, 900))
     }
-    const child = spawn(target.executable, [fileURLToPath(new URL('./desktop-web.js', import.meta.url)), directory], {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, detached: true, windowsHide: true,
+    const child = spawn(target?.executable ?? process.execPath, [fileURLToPath(new URL('./listener-server.js', import.meta.url)), directory], {
+      env: target ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' } : process.env, detached: true, windowsHide: true,
       shell: false, stdio: 'ignore',
     })
     child.on('error', () => {})
     child.unref()
     const deadline = Date.now() + 7000
     while (!disposed && Date.now() < deadline) {
-      const found = await readDesktop<DesktopListener>(directory, desktopListenerFile)
+      const found = await readListener<ListenerState>(directory, listenerFile)
       if (found?.binding === desired && Date.now() - found.timestamp < 2500 && pidAlive(found.pid)) return
       if (child.exitCode !== null) break
       await new Promise<void>(resolve => setTimeout(resolve, 120))
     }
-    throw new UnusableSettings('desktop-sharing-port-unavailable')
+    throw new UnusableSettings('sharing-port-unavailable')
   }
   function apply(prefs: GatewayPreferences): Promise<void> {
     const next = work.then(() => refresh(prefs))
@@ -64,15 +64,15 @@ export function makeDesktopHost(directory: string, lookup: () => DesktopTarget |
       return () => {
         disposed = true
         clearImmediate(begin)
-        void readDesktop<DesktopBackend>(directory, desktopBackendFile).then(row => {
-          if (row?.generation === generation) return rm(join(directory, desktopBackendFile), { force: true })
+        void readListener<ListenerBackend>(directory, backendFile).then(row => {
+          if (row?.generation === generation) return rm(join(directory, backendFile), { force: true })
         }).catch(() => {})
       }
     },
     markRestart() {
-      const event: DesktopTransition = { phase: 'restarting', timestamp: Date.now(),
-        lines: [{ text: '正在重启 DSH Desktop，等待 Host 恢复。' }] }
-      return storeDesktop(directory, desktopTransitionFile, event)
+      const event: ListenerTransition = { phase: 'restarting', timestamp: Date.now(),
+        lines: [{ text: '正在重启 DSH。' }] }
+      return storeListener(directory, transitionFile, event)
     },
   }
 }

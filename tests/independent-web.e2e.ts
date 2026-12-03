@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:net'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { pathToFileURL } from 'node:url'
+import { test } from 'node:test'
+
+async function port() {
+  return new Promise<number>((resolve,reject)=>{
+    const server=createServer().once('error',reject).listen(0,'127.0.0.1',()=>{
+      const address=server.address()
+      assert.ok(address && typeof address!=='string')
+      server.close(()=>resolve(address.port))
+    })
+  })
+}
+test('stock Web stays on its original HTTP listener; explicit sharing uses a second port and requires pairing', { timeout: 140000 }, async () => {
+  const root=await mkdtemp(join(tmpdir(),'dsh-independent-e2e-'))
+  const cli=resolve(process.env.DSH_CLI ?? '')
+  const env={...process.env, HOME:root, USERPROFILE:root, DSH_HOME:join(root,'dsh'), PNPM_HOME:join(root,'pnpm'), DEEPSEEK_API_KEY:'fixture'}
+  let app: ReturnType<typeof spawn> | undefined
+  const pids = join(root,'pids'), observer = join(root,'pid-observer.mjs')
+  await writeFile(observer, `import { appendFileSync } from 'node:fs'; appendFileSync(${JSON.stringify(pids)}, String(process.pid)+'\\n')`)
+  async function knownPids() {
+    return (await readFile(pids,'utf8').catch(()=> '')).trim().split('\n').map(Number).filter(pid=>pid>1)
+  }
+  try {
+    const spec=process.env.DSH_PLUGIN_SPEC ?? 'file:'+process.cwd()
+    const install=spawn(process.execPath,[cli,'plugin','--profile','web','add',spec,'--store-dir',join(root,'store')],{ cwd:root,env,stdio:'inherit' })
+    assert.equal(await new Promise(resolve=>install.once('exit',resolve)),0)
+    const native=await port(), shared=await port()
+    const origin='http://127.0.0.1:'+native, sharedOrigin='http://127.0.0.1:'+shared
+    app=spawn(process.execPath,['--import',pathToFileURL(observer).href,cli,'web','--port',String(native),'--no-open'],{ cwd:root,env,stdio:['ignore','pipe','pipe'] })
+    let output=''
+    for(const stream of [app.stdout,app.stderr])stream?.on('data',data=>output+=data)
+    let entry: string | undefined
+    for(let i=0;i<160&&!entry;i++){
+      entry=output.match(/http:\/\/127\.0\.0\.1:\d+\/\?token=[\w-]+/)?.[0]
+      if(!entry)await sleep(150)
+    }
+    assert.ok(entry?.startsWith(origin),output.replace(/token=[\w-]+/g,'token=[redacted]'))
+    assert.equal(app.exitCode,null)
+    const login=await fetch(entry!,{redirect:'manual'})
+    const Cookie=login.headers.getSetCookie().map(x=>x.split(';')[0]).join('; ')
+    assert.ok(Cookie)
+    const endpoint=origin+'/api/dsh-access-gateway/settings'
+    const get=()=>fetch(endpoint,{headers:{Cookie}})
+    const set=(body:object)=>fetch(endpoint,{method:'POST',headers:{Cookie,Origin:origin,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json','X-DSH-Restart-Confirm':'1'},body:JSON.stringify(body)})
+    const initial=await get()
+    assert.equal(initial.status,200,await initial.clone().text())
+    const settings=await initial.json()
+    assert.equal(settings.nativePort,native)
+    assert.equal(settings.preferences.sharing,false)
+    assert.equal(await fetch(sharedOrigin).then(()=>false).catch(()=>true),true)
+    const enabled=await set({revision:settings.revision,preferences:{sharing:true,port:shared,allowedHosts:['pair.example.test:443']}})
+    assert.equal(enabled.status,200,await enabled.clone().text())
+    const code=await set({action:'pair-code',address:'127.0.0.1'})
+    assert.equal(code.status,200,await code.clone().text())
+    const pair=await code.json()
+    assert.equal(new URL(pair.url).origin,sharedOrigin)
+    const state=sharedOrigin+'/dsh-gateway/state'
+    assert.equal((await fetch(state)).status,401)
+    const redeem=await fetch(sharedOrigin+'/dsh-gateway/pair',{method:'POST',headers:{Origin:sharedOrigin,'X-DSH-Gateway-Intent':'1','Content-Type':'application/json'},body:JSON.stringify({invitation:pair.code,name:'Fixture'})})
+    assert.equal(redeem.status,200)
+    const device=redeem.headers.getSetCookie()[0]!.split(';')[0]!
+    assert.equal((await fetch(state,{headers:{Cookie:device}})).status,200)
+    assert.equal((await get()).status,200)
+    const restartPath = origin+'/api/dsh-access-gateway'
+    const before = await fetch(restartPath,{headers:{Cookie}}).then(r=>r.json())
+    const restart = await fetch(restartPath,{method:'POST',headers:{Cookie,Origin:origin,'Sec-Fetch-Site':'same-origin','X-DSH-Restart-Confirm':'1'}})
+    assert.equal(restart.status,202,await restart.clone().text())
+    let restarted = false
+    for(let i=0;i<90&&!restarted;i++) {
+      const next = await fetch(restartPath,{headers:{Cookie},signal:AbortSignal.timeout(500)}).then(r=>r.ok?r.json():null).catch(()=>null)
+      const paired = await fetch(state,{headers:{Cookie:device},signal:AbortSignal.timeout(500)}).then(r=>r.ok).catch(()=>false)
+      restarted = Boolean(next?.instance && next.instance !== before.instance && paired)
+      if(!restarted) await sleep(180)
+    }
+    assert.ok(restarted,'manual restart must keep the shared device paired')
+    const seen = await knownPids()
+    assert.ok(seen.length >= 2)
+    process.kill(seen.at(-1)!,'SIGKILL')
+    for(let i=0;i<40;i++){
+      if(await fetch(state,{signal:AbortSignal.timeout(450)}).then(()=>false).catch(()=>true))return
+      await sleep(100)
+    }
+    assert.fail('sharing port is still open after DSH died')
+  } finally {
+    for(const pid of await knownPids()) try { process.kill(pid,'SIGTERM') } catch {}
+    if(app?.exitCode===null&&app.signalCode===null) app.kill()
+    await rm(root,{recursive:true,force:true})
+  }
+})

@@ -1,6 +1,4 @@
 import { createServer as http, type IncomingMessage, type ServerResponse } from 'node:http'
-import { createServer as https } from 'node:https'
-import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { GatewayPreferences } from '../../shared/gateway-config.js'
@@ -8,40 +6,35 @@ import { callSessionRelay } from '../web/proxy.js'
 import { mobileHandler } from './mobile.js'
 import { mobilePrefix } from './mobile-page.js'
 import { SettingsStore } from './settings.js'
-import { desktopBackendFile, desktopListenerFile, desktopTransitionFile, pidAlive, readDesktop, storeDesktop,
-  type DesktopBackend, type DesktopTransition } from './desktop-state.js'
+import { backendFile, listenerFile, transitionFile, pidAlive, readListener, storeListener,
+  type ListenerBackend, type ListenerTransition } from './listener-state.js'
 
 export function binding(p: GatewayPreferences): string {
-  return JSON.stringify([p.bindAddress, p.desktopPort, p.tlsCertificate ?? '', p.tlsKey ?? ''])
+  return String(p.port)
 }
-function isLocal(address: string): boolean { return address === '::1' || /^127\./.test(address) }
 
 async function serve(directory: string) {
-  const store = new SettingsStore(join(directory, 'settings.json'))
+  const store = new SettingsStore(join(directory, 'sharing.json'))
   const { preferences: initial } = await store.load()
   if (!initial.sharing) throw new Error('sharing-disabled')
-  const tls = initial.tlsCertificate && initial.tlsKey
-    ? { cert: await readFile(initial.tlsCertificate), key: await readFile(initial.tlsKey) } : undefined
-  if (!tls && !isLocal(initial.bindAddress)) throw new Error('https-required-for-lan')
-  let backend: DesktopBackend | undefined
-  let transition: DesktopTransition | undefined
+  let backend: ListenerBackend | undefined
+  let transition: ListenerTransition | undefined
   const bridge = mobileHandler(directory, {
-    phase: () => transition
+    phase: () => transition && Date.now() - transition.timestamp < 120_000
       ? { phase: transition.phase, lines: transition.lines }
       : { phase: backend ? 'ready' : 'offline' },
     call: payload => backend ? callSessionRelay(backend, payload) : Promise.reject(new Error('DSH is offline')),
   })
   const handler = (req: IncomingMessage, res: ServerResponse) => {
     const path = req.url ?? '/'
-    if (path === '/') { res.writeHead(302, { Location: mobilePrefix, 'Cache-Control': 'no-store' }); res.end(); return }
+    if (path === '/') { res.writeHead(302, { Location: '.' + mobilePrefix, 'Cache-Control': 'no-store' }); res.end(); return }
     if (bridge.match(path)) bridge.handle(req, res)
     else { res.writeHead(404); res.end() }
   }
-  const server = tls ? https(tls, handler) : http(handler)
+  const server = http(handler)
   const instance = randomUUID(), address = binding(initial)
   let inTick = false
   let ended = false
-  const restartWindow = 60_000
   function end() {
     if (ended) return
     ended = true
@@ -55,18 +48,18 @@ async function serve(directory: string) {
     try {
       const prefs = (await store.load()).preferences
       if (!prefs.sharing || binding(prefs) !== address) { end(); return }
-      const current = await readDesktop<DesktopBackend>(directory, desktopBackendFile)
+      const current = await readListener<ListenerBackend>(directory, backendFile)
       backend = current && pidAlive(current.pid) && Number.isInteger(current.port) && current.port > 0 &&
         current.port <= 65535 && /^[a-f0-9]{64}$/.test(current.token) ? current : undefined
-      const phase = await readDesktop<DesktopTransition>(directory, desktopTransitionFile)
-      transition = phase?.phase === 'restarting' && Date.now() - phase.timestamp < restartWindow ? phase : undefined
+      const phase = await readListener<ListenerTransition>(directory, transitionFile)
+      transition = phase?.phase === 'restarting' && Date.now() - phase.timestamp < 60_000 ? phase : undefined
       if (!backend && !transition) { end(); return }
-      await storeDesktop(directory, desktopListenerFile, { pid: process.pid, instance, binding: address, timestamp: Date.now() })
+      await storeListener(directory, listenerFile, { pid: process.pid, instance, binding: address, timestamp: Date.now() })
     } finally { inTick = false }
   }
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
-    server.listen(initial.desktopPort, initial.bindAddress, () => { server.off('error', reject); resolve() })
+    server.listen(initial.port, '0.0.0.0', () => { server.off('error', reject); resolve() })
   })
   const timer = setInterval(() => { void tick().catch(end) }, 750)
   process.once('SIGINT', end)

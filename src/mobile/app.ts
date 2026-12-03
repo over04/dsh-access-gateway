@@ -1,6 +1,23 @@
-type State = { session?: { title: string }; phase?: 'ready' | 'restarting' | 'offline' | 'failed'; lines?: { text: string }[]; latest?: { id: string; role: string; text: string }[]; error?: string }
+type State = { session?: { id: string; title: string } | null; phase?: 'ready' | 'restarting' | 'offline' | 'failed'; lines?: { text: string }[]; latest?: { id: string; role: string; text: string }[]; error?: string }
 const base = new URL('./', location.href)
 const pair = document.querySelector<HTMLFormElement>('#pair')!
+const chooser = document.querySelector<HTMLFormElement>('#choose-session')!
+const select = document.querySelector<HTMLSelectElement>('#session-select')!
+const changeSession = document.querySelector<HTMLButtonElement>('#change-session')!
+let choosing = false
+let lastSession = '', loadingSessions = false, loadedSessions = false
+async function loadSessions() {
+  if (loadingSessions || loadedSessions) return
+  loadingSessions = true
+  try {
+    const reply = await call('sessions')
+    if (!reply.ok) throw new Error()
+    const { sessions }: { sessions: { id: string; title: string }[] } = await reply.json()
+    select.replaceChildren(new Option('请选择会话', ''), ...sessions.map(row => new Option(row.title, row.id)))
+    if (lastSession) select.value = lastSession
+    loadedSessions = true
+  } catch { message('无法读取会话') } finally { loadingSessions = false }
+}
 const sending = document.querySelector<HTMLFormElement>('#send')!
 const title = document.querySelector<HTMLHeadingElement>('#session')!
 const note = document.querySelector<HTMLElement>('#notice')!
@@ -28,9 +45,11 @@ async function call(path: string, input?: object): Promise<Response> {
 async function poll() {
   try {
     const response = await call('state')
-    paired = response.status !== 401 && response.status !== 403
+    paired = response.ok
     pair.hidden = paired
-    sending.hidden = !paired
+    sending.hidden = true
+    chooser.hidden = true
+    changeSession.hidden = true
     notification.hidden = !paired || !isSecureContext || !('Notification' in window) || !('PushManager' in window)
     if (!notification.hidden && !preparingPush && !pushReady) {
       preparingPush = true
@@ -45,9 +64,28 @@ async function poll() {
       }).then(sub => { if (sub) notification.textContent = '关闭通知' })
         .catch(() => {}).finally(() => { preparingPush = false })
     }
-    if (!paired) { title.textContent = '绑定会话'; logs.hidden = true; messages.replaceChildren(); return }
+    if (!paired) {
+      pair.hidden = response.status !== 401
+      title.textContent = '验证设备'
+      logs.hidden = true; messages.replaceChildren(); loadedSessions = false
+      if (response.status === 403) message('此地址未获准访问')
+      return
+    }
     const status: State = await response.json()
-    if (status.session) title.textContent = status.session.title
+    if ((status.session?.id ?? '') !== lastSession) {
+      lastSession = status.session?.id ?? ''
+      messageFingerprint = ''
+      messages.replaceChildren()
+    }
+    if (!status.session || choosing) {
+      chooser.hidden = status.phase !== 'ready'
+      if (!chooser.hidden) void loadSessions()
+      title.textContent = '选择会话'
+    } else {
+      title.textContent = status.session.title
+      sending.hidden = false
+      changeSession.hidden = false
+    }
     if (status.phase === 'ready') message('')
     else if (status.phase === 'restarting') message('DSH 正在重启')
     else if (status.phase === 'failed') message('DSH 启动失败')
@@ -71,6 +109,21 @@ async function poll() {
   } catch { message('连接断开，正在重试') }
   finally { setTimeout(poll, 1250) }
 }
+changeSession.addEventListener('click', () => {
+  choosing = true; loadedSessions = false; chooser.hidden = false; sending.hidden = true; void loadSessions()
+})
+chooser.addEventListener('submit', event => {
+  event.preventDefault()
+  if (!select.value) return
+  const button = chooser.querySelector('button')!
+  button.disabled = true
+  void call('session', { id: select.value }).then(async reply => {
+    if (!reply.ok) throw new Error()
+    const result: { session: { title: string } } = await reply.json()
+    choosing = false; chooser.hidden = true; title.textContent = result.session.title
+    messages.replaceChildren(); messageFingerprint = ''
+  }).catch(() => message('无法打开会话')).finally(() => { button.disabled = false })
+})
 const token = new URLSearchParams(location.hash.slice(1)).get('invite')
 if (token !== null) {
   const input = pair.elements.namedItem('invite') as HTMLInputElement
@@ -79,6 +132,7 @@ if (token !== null) {
 }
 pair.addEventListener('submit', event => {
   event.preventDefault()
+  if (location.protocol !== 'https:' && !isSecureContext) { message('请使用 HTTPS 访问'); return }
   const fields = new FormData(pair)
   const button = pair.querySelector('button')!
   button.disabled = true

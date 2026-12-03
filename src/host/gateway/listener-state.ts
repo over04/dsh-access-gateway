@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-export interface DesktopBackend { port: number; token: string; generation: string; pid: number }
-export interface DesktopListener { pid: number; instance: string; binding: string; timestamp: number }
-export interface DesktopTransition { phase: 'restarting' | 'failed'; timestamp: number; lines: { text: string }[] }
-export const desktopBackendFile = 'desktop-backend.json'
-export const desktopListenerFile = 'desktop-listener.json'
-export const desktopTransitionFile = 'desktop-transition.json'
-export async function storeDesktop(directory: string, file: string, data: object): Promise<void> {
+export interface ListenerBackend { port: number; token: string; generation: string; pid: number }
+export interface ListenerState { pid: number; instance: string; binding: string; timestamp: number }
+export interface ListenerTransition { phase: 'restarting' | 'failed'; timestamp: number; lines: { text: string }[] }
+export const backendFile = 'sharing-backend.json'
+export const listenerFile = 'sharing-listener.json'
+export const transitionFile = 'sharing-transition.json'
+export async function storeListener(directory: string, file: string, data: object): Promise<void> {
   const path = join(directory, file)
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const temp = path + '.' + randomUUID()
@@ -17,7 +17,7 @@ export async function storeDesktop(directory: string, file: string, data: object
     await rename(temp, path)
   } finally { await rm(temp, { force: true }) }
 }
-export async function readDesktop<T>(directory: string, file: string): Promise<T | undefined> {
+export async function readListener<T>(directory: string, file: string): Promise<T | undefined> {
   try { return JSON.parse(await readFile(join(directory, file), 'utf8')) as T }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
 }

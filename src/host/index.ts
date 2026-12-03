@@ -1,17 +1,15 @@
 import { join, isAbsolute } from 'node:path'
 import { data } from './web/protocol.js'
 import { installPushObserver } from './gateway/push.js'
-import { makeDesktopHost } from './gateway/desktop-host.js'
+import { makeListenerOwner } from './gateway/listener-owner.js'
 import { installSessionRelay } from './gateway/session-relay.js'
 import { installOwnerSettings } from './gateway/owners.js'
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { canSignal, scheduleGracefulExit, stageWebRestart, webMode } from './relaunch.js'
-import { localAuthority, sameOriginPost, sameWebOriginPost, desktopTransport } from './security.js'
+import { localAuthority, sameOriginPost, desktopTransport } from './security.js'
 import { looksLikeDesktopHost, ownDesktop } from './desktop-processes.js'
 import { stageDesktopRestart } from './desktop-relaunch.js'
-import { announceManaged, managedToken, offerManagedRestart, startTakeover, type WebServices } from './web/host.js'
-import { appearance, cookieName, cookiePath, progressPath, proxyHeader, targetPath, type Grant } from './web/protocol.js'
 
 interface Route {
   kind: 'exact'
@@ -19,8 +17,8 @@ interface Route {
   auth: 'required' | 'anonymous'
   handler(request: IncomingMessage, response: ServerResponse, peer?: unknown): void | Promise<void>
 }
-interface HostContext extends WebServices {
-  webServer: WebServices['webServer'] & { register(route: Route): () => void }
+interface HostContext {
+  webServer: { port?: number; register(route: Route): () => void }
   effect(callback: () => () => void, reason: string): void
   get?(name: string): unknown
   on?(name: string, callback: (session: unknown, event: unknown) => void): unknown
@@ -48,23 +46,18 @@ export const inject = ['webServer']
 export function apply(ctx: HostContext): void {
   let busy = false
   const instance = randomUUID()
-  const internal = managedToken(ctx)
   const desktopSurface = looksLikeDesktopHost()
   const profileDir = data(ctx.get?.('profileContext')).dir
   const stored = typeof profileDir === 'string' && isAbsolute(profileDir) ? join(profileDir, 'dsh-access-gateway') : undefined
-  const desktopGateway = desktopSurface && stored ? makeDesktopHost(stored, ownDesktop, () => ctx.webServer.port) : undefined
+  const listener = stored ? makeListenerOwner(stored, desktopSurface, ownDesktop, () => ctx.webServer.port) : undefined
   if (stored) installPushObserver(ctx, stored)
-  if (desktopGateway) ctx.effect(() => desktopGateway.startup(ctx), 'desktop gateway startup')
+  if (listener) ctx.effect(() => listener.startup(ctx), 'sharing listener startup')
   installOwnerSettings(ctx, desktopSurface ? 'desktop' : 'web',
-    (req, peer) => (localAuthority(req) || internal !== undefined && req.headers[proxyHeader] === internal) && ownerAccess(ctx, req, peer, true),
+    (req, peer) => ownerAccess(ctx, req, peer, true),
     req => desktopSurface
       ? desktopTransport(req) && req.headers['x-dsh-restart-confirm'] === '1'
-      : internal && req.headers[proxyHeader] === internal ? sameWebOriginPost(req) : sameOriginPost(req), desktopGateway?.apply)
-  if (desktopGateway) installSessionRelay(ctx, desktopGateway.token)
-  if (internal) installSessionRelay(ctx, () => internal)
-  if (internal) ctx.effect(() => announceManaged(ctx), 'managed Web startup')
-  else if (!looksLikeDesktopHost()) ctx.effect(() => startTakeover(ctx), 'Web startup takeover')
-  let webGrant: { grant: Grant; secure: boolean; created: number } | undefined
+      : sameOriginPost(req), listener?.apply)
+  if (listener) installSessionRelay(ctx, listener.token)
   const tickets = new Map<string, number>()
   const restartPath = '/api/dsh-access-gateway'
   ctx.effect(() => ctx.webServer.register({
@@ -74,9 +67,8 @@ export function apply(ctx: HostContext): void {
         res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
         res.end(JSON.stringify(data))
       }
-      const proxied = internal !== undefined && req.headers[proxyHeader] === internal
-      if (!proxied && !localAuthority(req)) { answer(403, { error: 'local-only' }); return }
-      if (!ownerAccess(ctx, req, peer, proxied)) { answer(403, { error: 'authentication' }); return }
+      if (!localAuthority(req)) { answer(403, { error: 'local-only' }); return }
+      if (!ownerAccess(ctx, req, peer, false)) { answer(403, { error: 'authentication' }); return }
       const desktop = ownDesktop()
       const web = webMode(process.env, !looksLikeDesktopHost() && canSignal())
       const supported = desktop !== null || web !== null
@@ -90,7 +82,7 @@ export function apply(ctx: HostContext): void {
             tickets.set(ticket, now + 15_000)
           }
         }
-        answer(200, { instance, supported: proxied || supported, desktop: desktop !== null, ticket })
+        answer(200, { instance, supported, desktop: desktop !== null, ticket })
         return
       }
       if (req.method !== 'POST') { answer(405, { error: 'method' }); return }
@@ -102,30 +94,14 @@ export function apply(ctx: HostContext): void {
           answer(403, { error: 'desktop-confirmation' }); return
         }
         tickets.delete(ticket)
-      } else if (proxied) {
-        if (!sameWebOriginPost(req)) { answer(403, { error: 'origin' }); return }
-        const authority = req.headers.host!
-        const secure = req.headers.origin!.startsWith('https://')
-        try {
-          if (!webGrant || webGrant.grant.authority !== authority || Date.now() - webGrant.created > 5000) {
-            const grant: Grant = { token: randomBytes(32).toString('hex'), authority, target: targetPath(req.headers['x-dsh-restart-return']),
-              locale: req.headers['x-dsh-restart-lang'] === 'zh' ? 'zh' : 'en',
-              appearance: appearance(req.headers['x-dsh-restart-theme'], req.headers['x-dsh-restart-palette']) }
-            await offerManagedRestart(grant)
-            webGrant = { grant, secure, created: Date.now() }
-          }
-          res.setHeader('Set-Cookie', `${cookieName}=${webGrant.grant.token}; Path=${cookiePath(req.headers['x-dsh-restart-progress-path'])}; Max-Age=3600; HttpOnly; SameSite=Strict${webGrant.secure ? '; Secure' : ''}`)
-          answer(202, { instance, progress: progressPath })
-        } catch { answer(409, { error: 'restart-unavailable' }) }
-        return
-      } else if (internal || !sameOriginPost(req)) { answer(403, { error: 'origin' }); return }
+      } else if (!sameOriginPost(req)) { answer(403, { error: 'origin' }); return }
       if (!supported) { answer(409, { error: 'unavailable' }); return }
       if (busy) { answer(409, { error: 'busy' }); return }
       busy = true
       try {
         if (desktop) {
           const force = await stageDesktopRestart(desktop)
-          await desktopGateway?.markRestart().catch(() => {})
+          await listener?.markRestart().catch(() => {})
           // Send the confirmation response first, then command the detached helper.
           res.once('finish', () => setTimeout(force, 100))
           answer(202, { instance })
@@ -133,6 +109,7 @@ export function apply(ctx: HostContext): void {
         }
         if (web === null) throw new Error('Web restart is unavailable')
         await stageWebRestart(web)
+        await listener?.markRestart().catch(() => {})
         answer(202, { instance })
         scheduleGracefulExit()
       } catch {

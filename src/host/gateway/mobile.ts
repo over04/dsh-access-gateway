@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { data } from '../web/protocol.js'
-import { DeviceBindings, type Device } from './bindings.js'
+import { DeviceBindings, type BoundSession, type Device } from './bindings.js'
 import { DevicePush } from './push.js'
 import { mobileManifest, mobilePage, mobilePrefix } from './mobile-page.js'
 import { json, readBody } from './owners.js'
@@ -11,7 +11,7 @@ import { canonicalAuthority, permitsHost, SettingsStore, UnusableSettings } from
 
 export interface MobileRelay {
   phase(): { phase: 'ready' | 'restarting' | 'offline' | 'failed'; lines?: { text: string }[] }
-  call(request: { kind: 'state' | 'message'; sessionId: string; text?: string; id?: string }): Promise<unknown>
+  call(request: { kind: 'sessions' } | { kind: 'state' | 'message'; sessionId: string; text?: string; id?: string }): Promise<unknown>
 }
 const cookie = 'dsh_gateway_device'
 function readCookie(header: string | undefined): string | undefined {
@@ -33,10 +33,9 @@ function externalPath(raw: unknown): string {
   return typeof raw === 'string' && raw.startsWith('/') && raw.endsWith(mobilePrefix) && raw.length < 300 &&
     !raw.includes('//') && raw.split('/').every(x => /^[a-z0-9_.~-]*$/i.test(x) && x !== '.' && x !== '..') ? raw : mobilePrefix
 }
-const local = (hostname: string) => hostname === 'localhost' || hostname === '[::1]' || /^127\./.test(hostname)
 
 export function mobileHandler(directory: string, relay: MobileRelay) {
-  const store = new SettingsStore(join(directory, 'settings.json'))
+  const store = new SettingsStore(join(directory, 'sharing.json'))
   const devices = new DeviceBindings(directory)
   const push = new DevicePush(directory)
   let nextReset = Date.now() + 60_000, pairAttempts = 0
@@ -45,7 +44,11 @@ export function mobileHandler(directory: string, relay: MobileRelay) {
   const handles = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const path = (req.url ?? '').split('?')[0]!.slice(mobilePrefix.length)
     const { preferences } = await store.load()
-    if (!permitsHost(req.headers.host, preferences) || req.headers['sec-fetch-site'] === 'cross-site') {
+    const name = canonicalAuthority(req.headers.host ?? '')?.hostname
+    const directLocal = (name === 'localhost' || name === '127.0.0.1') &&
+      ['127.0.0.1', '::ffff:127.0.0.1', '::1'].includes(req.socket.remoteAddress ?? '') &&
+      !Object.keys(req.headers).some(k => k === 'forwarded' || k === 'via' || k === 'x-real-ip' || k.startsWith('x-forwarded-'))
+    if (!preferences.sharing || !directLocal && !permitsHost(req.headers.host, preferences, 443) || req.headers['sec-fetch-site'] === 'cross-site') {
       json(res, 403, { error: 'address-not-allowed' }); return
     }
     if (req.method === 'GET') {
@@ -70,7 +73,7 @@ export function mobileHandler(directory: string, relay: MobileRelay) {
     let origin: URL | undefined
     if (req.method === 'POST') {
       origin = sameOrigin(req)
-      if (!origin || origin.protocol !== 'https:' && !local(origin.hostname)) {
+      if (!origin || origin.protocol !== 'https:' && !directLocal) {
         json(res, 403, { error: 'secure-same-origin-required' }); return
       }
     }
@@ -79,13 +82,29 @@ export function mobileHandler(directory: string, relay: MobileRelay) {
       if (++pairAttempts > 40) { json(res, 429, { error: 'try-later' }); return }
       const input = data(await readBody(req))
       const pair = typeof input.invitation === 'string' && typeof input.name === 'string'
-        ? await devices.redeem(input.invitation, input.name) : undefined
+        ? await devices.redeem(input.invitation, input.name, origin.origin) : undefined
       if (!pair) { json(res, 403, { error: 'invalid-invitation' }); return }
       res.setHeader('Set-Cookie', `${cookie}=${pair.token}; HttpOnly; SameSite=Strict; Max-Age=2592000; Path=${externalPath(req.headers['x-dsh-gateway-path'])}${origin.protocol === 'https:' ? '; Secure' : ''}`)
       json(res, 200, { session: pair.device.session }); return
     }
-    const device = await devices.admit(readCookie(req.headers.cookie))
+    const secret = readCookie(req.headers.cookie)
+    const frontendScheme = directLocal ? 'http://' : 'https://'
+    const requestOrigin = new URL(frontendScheme + req.headers.host).origin
+    const device = await devices.admit(secret, requestOrigin)
     if (!device) { json(res, 401, { error: 'pairing-required' }); return }
+    if (req.method === 'GET' && path === 'sessions') {
+      if (relay.phase().phase !== 'ready') { json(res, 503, { error: 'dsh-offline' }); return }
+      json(res, 200, data(await relay.call({ kind: 'sessions' }))); return
+    }
+    if (req.method === 'POST' && path === 'session') {
+      const input = data(await readBody(req))
+      if (relay.phase().phase !== 'ready' || !secret) { json(res, 503, { error: 'dsh-offline' }); return }
+      const { sessions } = data(await relay.call({ kind: 'sessions' }))
+      const chosen = Array.isArray(sessions) ? (sessions as BoundSession[]).find(row => row.id === input.id) : undefined
+      if (!chosen) { json(res, 400, { error: 'invalid-session' }); return }
+      await devices.bind(secret, requestOrigin, chosen)
+      json(res, 200, { session: chosen }); return
+    }
     if (req.method === 'GET' && path === 'push-key') {
       json(res, 200, { key: await push.publicKey() }); return
     }
@@ -102,10 +121,12 @@ export function mobileHandler(directory: string, relay: MobileRelay) {
     if (req.method === 'GET' && path === 'state') {
       const current = relay.phase()
       if (current.phase !== 'ready') { json(res, 200, { session: device.session, ...current }); return }
+      if (!device.session) { json(res, 200, { session: null, ...current }); return }
       const recent = data(await relay.call({ kind: 'state', sessionId: device.session.id }).catch(() => ({ offline: true })))
       json(res, 200, { session: device.session, phase: recent.offline ? 'offline' : 'ready', latest: recent.latest }); return
     }
     if (req.method === 'POST' && path === 'message') {
+      if (!device.session) { json(res, 409, { error: 'select-session' }); return }
       if (relay.phase().phase !== 'ready') { json(res, 503, { error: 'dsh-offline' }); return }
       if (!allowSend(device)) { json(res, 429, { error: 'try-later' }); return }
       const input = data(await readBody(req, 25 * 1024))

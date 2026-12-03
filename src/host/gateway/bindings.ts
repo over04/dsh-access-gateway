@@ -3,8 +3,8 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { join } from 'node:path'
 
 export interface BoundSession { id: string; title: string }
-export interface Device { id: string; name: string; session: BoundSession; pairedAt: number; expiresAt: number }
-interface Invitation { session: BoundSession; expiresAt: number }
+export interface Device { id: string; name: string; session: BoundSession | null; origin: string; pairedAt: number; expiresAt: number }
+interface Invitation { origin: string; expiresAt: number }
 interface StoredDevice extends Device { key: string }
 const random = () => randomBytes(32).toString('base64url')
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -22,14 +22,13 @@ function label(raw: string, limit: number): string { return raw.replace(/[\u0000
 
 export class DeviceBindings {
   constructor(readonly directory: string, private readonly now = Date.now) {}
-  #invites() { return join(this.directory, 'invites') }
-  #devices() { return join(this.directory, 'devices') }
+  #invites() { return join(this.directory, 'pairing-codes') }
+  #devices() { return join(this.directory, 'paired-devices') }
   async #paths() {
     for (const dir of [this.#invites(), this.#devices()]) await mkdir(dir, { recursive: true, mode: 0o700 })
   }
 
-  async issue(session: BoundSession): Promise<{ invitation: string; expiresAt: number }> {
-    if (!validSessionId(session.id)) throw new Error('invalid-session')
+  async issue(origin: string): Promise<{ invitation: string; expiresAt: number }> {
     await this.#paths()
     const now = this.now()
     const rows = (await readdir(this.#invites())).filter(file => /^[a-f0-9]{64}\.json$/.test(file))
@@ -43,23 +42,24 @@ export class DeviceBindings {
     if (open >= 12) throw new Error('too-many-pending-invitations')
     const invitation = random(), expiresAt = now + 5 * 60_000
     await writeFile(join(this.#invites(), digest(invitation) + '.json'),
-      JSON.stringify({ session: { id: session.id, title: label(session.title, 120) }, expiresAt }),
+      JSON.stringify({ origin, expiresAt }),
       { mode: 0o600, flag: 'wx' })
     return { invitation, expiresAt }
   }
 
-  async redeem(invitation: string, name: string): Promise<{ token: string; device: Device } | undefined> {
+  async redeem(invitation: string, name: string, origin: string): Promise<{ token: string; device: Device } | undefined> {
     if (!valid(invitation)) return
     await this.#paths()
     const file = join(this.#invites(), digest(invitation) + '.json')
+    if ((await readJson<Invitation>(file))?.origin !== origin) return
     const claimed = join(this.#invites(), '.' + randomUUID())
     try { await rename(file, claimed) } catch (error) { if (missing(error)) return; throw error }
     try {
       const value = await readJson<Invitation>(claimed), now = this.now()
-      if (!value || value.expiresAt <= now) return
+      if (!value || value.origin !== origin || value.expiresAt <= now) return
       const token = random()
       const device: Device = {
-        id: randomUUID(), name: label(name, 80) || 'Mobile', session: value.session,
+        id: randomUUID(), name: label(name, 80) || 'Mobile', session: null, origin,
         pairedAt: now, expiresAt: now + 30 * 24 * 60 * 60_000,
       }
       const key = digest(token)
@@ -69,21 +69,38 @@ export class DeviceBindings {
     } finally { await rm(claimed, { force: true }) }
   }
 
-  async admit(token: string | undefined): Promise<Device | undefined> {
+  async admit(token: string | undefined, origin: string): Promise<Device | undefined> {
     if (!token || !valid(token)) return
     const saved = await readJson<StoredDevice>(join(this.#devices(), digest(token) + '.json'))
-    if (!saved || saved.expiresAt <= this.now()) return
+    if (!saved || saved.origin !== origin || saved.expiresAt <= this.now()) return
     const { key: _, ...device } = saved
-    return device
+    return { ...device, session: await readJson<BoundSession>(join(this.#devices(), saved.key + '.session')) ?? null }
+  }
+
+  async bind(token: string, origin: string, session: BoundSession): Promise<void> {
+    if (!valid(token) || !validSessionId(session.id)) throw new Error('invalid-session')
+    const key = digest(token), path = join(this.#devices(), key + '.json')
+    const saved = await readJson<StoredDevice>(path)
+    if (!saved || saved.origin !== origin || saved.expiresAt <= this.now()) throw new Error('device-revoked')
+    const sidecar = join(this.#devices(), key + '.session')
+    const temp = sidecar + '.' + randomUUID()
+    try {
+      await writeFile(temp, JSON.stringify({ id: session.id, title: label(session.title, 120) }), { mode: 0o600, flag: 'wx' })
+      await rename(temp, sidecar)
+    } finally { await rm(temp, { force: true }) }
   }
 
   async list(): Promise<Device[]> {
-    return (await this.#list()).map(({ key: _, ...device }) => device)
+    return Promise.all((await this.#list()).map(async ({ key, ...device }) =>
+      ({ ...device, session: await readJson<BoundSession>(join(this.#devices(), key + '.session')) ?? null })))
   }
 
   async revoke(id: string): Promise<void> {
     const row = (await this.#list()).find(item => item.id === id)
-    if (row) await rm(join(this.#devices(), row.key + '.json'), { force: true })
+    if (row) {
+      await rm(join(this.#devices(), row.key + '.json'), { force: true })
+      await rm(join(this.#devices(), row.key + '.session'), { force: true })
+    }
   }
 
   async #list(): Promise<StoredDevice[]> {

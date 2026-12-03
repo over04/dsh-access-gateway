@@ -40,73 +40,84 @@ export function canonicalAuthority(raw: string): { hostname: string; authority: 
   return { hostname, authority: address + (port === undefined ? '' : ':' + port) }
 }
 
-export function parsePreferences(value: unknown): GatewayPreferences {
-  const data = object(value)
-  if (!data || typeof data.sharing !== 'boolean' || !Array.isArray(data.allowedHosts) ||
-      data.allowedHosts.length > 32 || typeof data.desktopPort !== 'number' ||
-      !Number.isInteger(data.desktopPort) || data.desktopPort < 1024 || data.desktopPort > 65535 ||
-      typeof data.bindAddress !== 'string' || !isIP(data.bindAddress) ||
-      ['0.0.0.0', '::'].includes(data.bindAddress) || data.bindAddress.includes('%')) {
-    throw new UnusableSettings('invalid-settings')
-  }
+function parseAddresses(raw: unknown): string[] {
+  if (!Array.isArray(raw) || raw.length > 32) throw new UnusableSettings('invalid-settings')
   const allowed = new Set<string>()
-  for (const item of data.allowedHosts) {
-    const host = typeof item === 'string' ? canonicalHost(item) : undefined
-    if (!host) throw new UnusableSettings('invalid-host')
-    allowed.add(host)
+  for (const value of raw) {
+    if (typeof value !== 'string') throw new UnusableSettings('invalid-host')
+    const input = value.trim()
+    const host = canonicalHost(input)
+    const addr = host ? (isIP(host) === 6 ? '[' + host + ']' : host) : canonicalAuthority(input)?.authority
+    if (!addr) throw new UnusableSettings('invalid-host')
+    allowed.add(addr)
   }
-  if (data.sharing && allowed.size === 0) throw new UnusableSettings('missing-allowed-host')
-  const cert = data.tlsCertificate, key = data.tlsKey
-  const noCert = cert === undefined || cert === ''
-  const noKey = key === undefined || key === ''
-  if (noCert !== noKey || (!noCert && (typeof cert !== 'string' || typeof key !== 'string' ||
-      !isAbsolute(cert) || !isAbsolute(key) || cert.length > 1000 || key.length > 1000))) {
-    throw new UnusableSettings('invalid-tls-paths')
-  }
-  return { sharing: data.sharing, desktopPort: data.desktopPort, bindAddress: data.bindAddress, allowedHosts: [...allowed],
-    ...(typeof cert === 'string' && typeof key === 'string' && cert && key ? { tlsCertificate: cert, tlsKey: key } : {}) }
+  return [...allowed]
 }
 
-export function permitsHost(rawAuthority: string | undefined, prefs: GatewayPreferences): boolean {
-  if (!prefs.sharing || !rawAuthority) return false
-  const authority = canonicalAuthority(rawAuthority)
-  return authority !== undefined && prefs.allowedHosts.includes(authority.hostname)
+export function parsePreferences(value: unknown): GatewayPreferences {
+  const data = object(value)
+  if (!data || typeof data.sharing !== 'boolean' || typeof data.port !== 'number' ||
+      !Number.isInteger(data.port) || data.port < 1024 || data.port > 65535) {
+    throw new UnusableSettings('invalid-settings')
+  }
+  return { sharing: data.sharing, port: data.port, allowedHosts: parseAddresses(data.allowedHosts) }
+}
+
+export function permitsHost(rawAuthority: string | undefined, prefs: GatewayPreferences, defaultPort?: number): boolean {
+  if (!rawAuthority || !prefs.sharing) return false
+  const target = canonicalAuthority(rawAuthority)
+  if (!target) return false
+  const address = isIP(target.hostname) === 6 ? '[' + target.hostname + ']' : target.hostname
+  return prefs.allowedHosts.some(rule => {
+    const allowed = canonicalAuthority(rule)
+    return allowed?.hostname === target.hostname && (allowed.authority === address ||
+      allowed.authority === target.authority ||
+      target.authority === address && defaultPort !== undefined && allowed.authority === address + ':' + defaultPort)
+  })
 }
 
 export class SettingsStore {
   #writing: Promise<void> = Promise.resolve()
   constructor(readonly filename: string) {}
-
-  async load(): Promise<StoredSettings> {
+  async #raw(): Promise<Record<string, unknown> | undefined> {
     let raw: string
     try { raw = await readFile(this.filename, 'utf8') } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {
-        revision: 0, preferences: { ...defaultPreferences, allowedHosts: [] },
-      }
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
       throw error
     }
     const row = object(JSON.parse(raw))
     if (!row || typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision) || row.revision < 1) {
       throw new UnusableSettings('invalid-saved-settings')
     }
-    return { revision: row.revision, preferences: parsePreferences(row.preferences) }
+    return row
+  }
+  async load(): Promise<StoredSettings> {
+    const row = await this.#raw()
+    if (!row) return { revision: 0, preferences: { ...defaultPreferences, allowedHosts: [] } }
+    return { revision: Number(row.revision), preferences: parsePreferences(row.preferences) }
   }
 
+  #queue<T>(action: () => Promise<T>): Promise<T> {
+    const task = this.#writing.then(action)
+    this.#writing = task.then(() => {}, () => {})
+    return task
+  }
+  async #persist(result: StoredSettings): Promise<void> {
+    await mkdir(dirname(this.filename), { recursive: true, mode: 0o700 })
+    const temp = this.filename + '.' + randomUUID()
+    try {
+      await writeFile(temp, JSON.stringify(result) + '\n', { mode: 0o600, flag: 'wx' })
+      await rename(temp, this.filename)
+    } finally { await rm(temp, { force: true }) }
+  }
   save(previous: number, value: unknown): Promise<StoredSettings> {
-    const task = this.#writing.then(async () => {
+    return this.#queue(async () => {
       const preferences = parsePreferences(value)
       const current = await this.load()
       if (previous !== current.revision) throw new SettingsConflict('settings-conflict')
       const result = { revision: current.revision + 1, preferences }
-      await mkdir(dirname(this.filename), { recursive: true, mode: 0o700 })
-      const temp = this.filename + '.' + randomUUID()
-      try {
-        await writeFile(temp, JSON.stringify(result) + '\n', { mode: 0o600, flag: 'wx' })
-        await rename(temp, this.filename)
-      } finally { await rm(temp, { force: true }) }
+      await this.#persist(result)
       return result
     })
-    this.#writing = task.then(() => {}, () => {})
-    return task
   }
 }

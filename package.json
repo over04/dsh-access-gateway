@@ -20,7 +20,7 @@
   "scripts": {
     "build": "node scripts/build.ts",
     "test": "npm run build && node --test tests/*.test.ts",
-    "test:web": "npm run build && node --test tests/dsh-web.e2e.ts"
+    "test:web": "npm run build && node --test tests/independent-web.e2e.ts"
   },
   "devDependencies": {
     "@types/node": "24.13.3",

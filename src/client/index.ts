@@ -9,18 +9,6 @@ function webEndpoint(path: string): string {
   const target = new URL(path.slice(1), document.baseURI)
   return target.origin === location.origin ? target.pathname : path
 }
-function restartPalette(): string {
-  const sample = document.createElement('span')
-  sample.hidden = true
-  document.body.append(sample)
-  try {
-    const palette = ['bg-base', 'label-primary', 'label-secondary', 'border-l2', 'bg-module-platform', 'brand-primary']
-    return palette.map(name => {
-      sample.style.color = `var(--dsw-alias-${name})`
-      return getComputedStyle(sample).color
-    }).join(';')
-  } finally { sample.remove() }
-}
 const marker = 'data-dsh-access-gateway'
 const triggerSelector = 'button[data-signed-out][aria-haspopup="menu"][aria-expanded="true"]'
 const menuRows = 'button[role="menuitem"]'
@@ -126,20 +114,10 @@ function mount(): () => void {
           if (!intent.ok || typeof ticket !== 'string') throw new Error('Desktop confirmation ticket not issued')
           headers['X-DSH-Restart-Ticket'] = ticket
         }
-        if (!isDesktop) {
-          const returnTo = location.pathname + location.search + location.hash
-          if (/^[\x21-\x7e]{1,4096}$/.test(returnTo)) headers['X-DSH-Restart-Return'] = returnTo
-          const scheme = document.documentElement.style.colorScheme
-          if (scheme === 'light' || scheme === 'dark') headers['X-DSH-Restart-Theme'] = scheme
-          headers['X-DSH-Restart-Palette'] = restartPalette()
-          headers['X-DSH-Restart-Progress-Path'] = webEndpoint(endpoint + '/progress')
-          headers['X-DSH-Restart-Lang'] = t.restart === '重启' ? 'zh' : 'en'
-        }
         const res = await fetch(isDesktop ? endpoint : webEndpoint(endpoint), { method: 'POST', headers,
           credentials: 'same-origin', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6500)]) })
-        const { instance, progress } = jsonRecord(await res.json())
+        const { instance } = jsonRecord(await res.json())
         if (res.status !== 202 || typeof instance !== 'string') throw new Error('Restart request was not accepted')
-        if (!isDesktop && progress === endpoint + '/progress') { location.replace(webEndpoint(progress)); return }
         const deadline = Date.now() + 45_000
         let signedOut = false
         while (Date.now() < deadline && dialog.open && !controller.signal.aborted) {

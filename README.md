@@ -3,31 +3,20 @@
 [![Web 测试](https://img.shields.io/badge/Web-Windows%20%7C%20macOS%20%7C%20Linux-4078a0)](docs/dev/compatibility.md)
 [![Git 预览](https://img.shields.io/badge/Git-预览通道-5865a3)](https://github.com/over04/plugin-index)
 
-在 DSH「插件 → DSH 访问网关」设置共享。Web 保留启动地址，浏览器在本机直接打开 `127.0.0.1` 无需手动验证。Desktop 可单独设置共享端口。
+在 DSH「插件 → DSH 访问网关」打开共享，设置独立监听端口。Web 和 Desktop 使用同一套配对流程。
 
-| 功能 | 说明与实拍 |
+| 功能 | 说明 |
 | --- | --- |
-| **Web 重启** | 冷启动时接管入口；运行中安装或切换插件不会重启。手动确认后在原地址查看进度与启动日志。刷新后可继续查看，启动完成自动回到原页面。<br><a href="docs/screenshots/web-restart.webp"><img src="docs/screenshots/web-restart.webp" alt="DSH Web 左下角重启菜单与确认弹窗" width="440"></a> |
-| **手机共享** | 配对到指定会话，发送消息，添加到主屏幕并开启会话通知。 |
-| **访问控制** | 可配置多个域名、IPv4 和 IPv6，撤销已配对设备。 |
-| **Desktop 重启** | 确认后直接强制结束当前桌面应用和它的 Host，再启动原应用。 |
+| 设备配对 | 在访问地址旁生成配对链接。设备首次配对后，在同一浏览器与地址下无需重复输入；可撤销单台设备。 |
+| 会话与通知 | 已配对设备可选择会话、发送消息、添加到主屏幕并开启通知。 |
+| 监听与重启 | 共享端口与 DSH 原生端口分开。手动重启时等待新 DSH 接手；普通退出或强杀时释放共享端口。 |
 
 ## Git 安装
 
-在 DSH「插件 → 发现」选择「DSH 访问网关」的预览版。也可通过 Git 安装：
+在 DSH「插件 → 发现」中选择「DSH 访问网关」的预览版。[插件索引](https://github.com/over04/plugin-index)
 
-```text
-git+https://github.com/over04/dsh-access-gateway.git#e9b4eadddcf427e3ec05f11c8265e8e189c1b68e
-```
-
-从旧重启插件切换时，先禁用或卸载旧插件。
-
-## Web 启动与恢复
-
-临时让 DSH 自己监听端口，在启动命令前加 `DSH_ACCESS_GATEWAY_SKIP_TAKEOVER=1`。已运行的网关需先停止。见 [Web 启动选项与故障恢复](docs/dev/web-operation.md)。
-
-[兼容性报告](docs/dev/compatibility.md) · [开发文档](docs/dev/README.md)
+[共享设置](docs/dev/web-operation.md) · [兼容性报告](docs/dev/compatibility.md) · [开发文档](docs/dev/README.md)
 
 ## 致谢
 
-手机配对、主屏幕入口和通知的交互设计参考 [DSH Mobile（saya-ch/dsh-mobile）](https://github.com/saya-ch/dsh-mobile)。
+设备配对、主屏幕入口和通知的交互设计参考 [DSH Mobile](https://github.com/saya-ch/dsh-mobile)。

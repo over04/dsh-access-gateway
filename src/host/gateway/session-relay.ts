@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { data } from '../web/protocol.js'
-import { validSessionId } from './bindings.js'
+import { type BoundSession, validSessionId } from './bindings.js'
 import { json, readBody } from './owners.js'
 
 export const relayPath = '/api/dsh-access-gateway/internal'
@@ -37,6 +37,17 @@ function equalSecret(expected: string | undefined, input: unknown) {
   const left = Buffer.from(expected), right = Buffer.from(input)
   return left.length === right.length && timingSafeEqual(left, right)
 }
+export async function visibleSessions(get: Context['get']): Promise<BoundSession[]> {
+  const api = data(get?.('sessionController'))
+  if (typeof api.list !== 'function') return []
+  const result = data(await api.list({}, AbortSignal.timeout(5000)))
+  if (!Array.isArray(result.items)) return []
+  return result.items.map(data).filter(row => validSessionId(row.sessionId) && !row.parentSessionId).slice(0, 100)
+    .map(row => {
+      const id = String(row.sessionId), title = data(data(row.projections).sessionTitle).title
+      return { id, title: typeof title === 'string' && title.trim() ? title : id }
+    })
+}
 export function installSessionRelay(ctx: Context, token: () => string | undefined): void {
   ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: relayPath, auth: 'anonymous', async handler(req, res) {
     const ip = req.socket.remoteAddress?.replace(/^::ffff:/, '')
@@ -44,6 +55,9 @@ export function installSessionRelay(ctx: Context, token: () => string | undefine
         !equalSecret(token(), req.headers[relayHeader])) { json(res, 403, { error: 'internal-only' }); return }
     try {
       const input = data(await readBody(req, 25 * 1024))
+      if (input.kind === 'sessions') {
+        json(res, 200, { sessions: await visibleSessions(ctx.get?.bind(ctx)) }); return
+      }
       const sessionId = input.sessionId
       if (!validSessionId(sessionId)) { json(res, 400, { error: 'invalid-session' }); return }
       const api = data(ctx.get?.('sessionController'))
