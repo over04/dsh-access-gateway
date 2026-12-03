@@ -15,7 +15,6 @@ interface Slots {
   inject(name: string, entry: () => unknown): unknown
   register(name: Record<string, unknown>, content: Component<{ view: 'summary' | 'page' }>): unknown
 }
-interface Navigation { openBundle(name: string): void }
 export interface GatewayClientContext {
   inject?(names: string[], apply: (ctx: GatewayClientContext) => void): unknown
   get?(name: string): unknown
@@ -41,7 +40,6 @@ export function registerGatewaySettings(ctx: GatewayClientContext, runtimeRequir
     const ui = runtimeRequire('@deepseek-ai/dsh-client-ui-primitives') as {
       Button: NativeControl; Input: NativeControl; Switch: NativeControl; SettingsForm?: NativeControl
       IconPlusOutlineRegular: NativeControl; IconTrashOutlineRegular: NativeControl
-      IconShareOutlineRegular: NativeControl
     }
     const { Button, Input, Switch, SettingsForm } = ui
     const stack = { display: 'grid', gap: '8px', minWidth: 0 }
@@ -227,46 +225,5 @@ export function registerGatewaySettings(ctx: GatewayClientContext, runtimeRequir
     slots.inject('plugins.bundle.config', () => slots.register(
       { name: 'plugins.bundle.config', key: gatewayPackage }, Settings,
     ))
-    // Keep the built-in left sidebar toggle as the sole shell.leading owner.
-    // Add the optional shortcut alongside it rather than replacing that slot.
-    scope.effect(() => {
-      const dom = runtimeRequire('react-dom/client') as {
-        createRoot: (node: HTMLElement) => { render(node: ReactNode): void; unmount(): void }
-      }
-      let current: HTMLElement | null = null
-      let root: ReturnType<typeof dom.createRoot> | undefined
-      let target: HTMLElement | null = null
-      let frame = 0
-      function clear() {
-        root?.unmount()
-        root = undefined
-        current?.remove()
-        current = null
-      }
-      function mount() {
-        frame = 0
-        const anchors = [...document.querySelectorAll<HTMLElement>('button[data-sidebar-opener], button[data-sidebar-toggle]')]
-        const match = anchors.find(el => el.getClientRects().length > 0) ?? null
-        if (target === match && current?.isConnected) return
-        clear()
-        target = match
-        if (!match) return
-        current = document.createElement('span')
-        current.style.display = 'inline-flex'
-        match.after(current)
-        root = dom.createRoot(current)
-        root.render(h(Button, { variant: 'toolbar', size: 'sm',
-          'data-dsh-access-gateway-shortcut': '', 'aria-label': label(gatewayTitle, 'DSH Access Gateway'),
-          title: label(gatewayTitle, 'DSH Access Gateway'), icon: h(ui.IconShareOutlineRegular, { size: 16 }),
-          onClick: (event: { nativeEvent: MouseEvent }) => {
-            if (event.nativeEvent.isTrusted) (scope.get?.('pluginNavigation') as Navigation | undefined)?.openBundle(gatewayPackage)
-          } }))
-      }
-      const schedule = () => { if (!frame) frame = requestAnimationFrame(mount) }
-      const observer = new MutationObserver(schedule)
-      observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded', 'hidden'] })
-      schedule()
-      return () => { observer.disconnect(); cancelAnimationFrame(frame); clear() }
-    }, 'gateway settings shortcut')
   })
 }
