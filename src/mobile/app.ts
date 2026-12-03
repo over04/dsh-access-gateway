@@ -27,6 +27,7 @@ const draft = document.querySelector<HTMLTextAreaElement>('#draft')!
 const install = document.querySelector<HTMLButtonElement>('#install')!
 let pending = false
 let paired = false
+let cookieRefreshedAt = 0
 let fingerprints = ''
 let messageFingerprint = ''
 const notification = document.querySelector<HTMLButtonElement>('#notifications')!
@@ -44,8 +45,14 @@ async function call(path: string, input?: object): Promise<Response> {
 }
 async function poll() {
   try {
-    const response = await call('state')
+    const refreshCookie = Date.now() - cookieRefreshedAt >= 24 * 60 * 60_000
+    const response = refreshCookie
+      ? await fetch(local('state'), { cache: 'no-store', headers: {
+          'X-DSH-Gateway-Renew': '1', 'X-DSH-Gateway-Path': base.pathname,
+        } })
+      : await call('state')
     paired = response.ok
+    if (paired && refreshCookie) cookieRefreshedAt = Date.now()
     pair.hidden = paired
     sending.hidden = true
     chooser.hidden = true

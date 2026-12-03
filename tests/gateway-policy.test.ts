@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -55,6 +56,17 @@ test('single-use pairing is bound to exactly one session and remains revocable a
     const expired = await one.issue()
     now = expired.expiresAt + 1
     assert.equal(await two.redeem(expired.invitation, 'Late', origin), undefined)
+    const digest = createHash('sha256').update(signed.token).digest('hex')
+    const file = join(dir, 'paired-devices', digest + '.json')
+    const stored = JSON.parse(await readFile(file, 'utf8'))
+    assert.equal(stored.expiresAt, undefined)
+    // Previously issued grants have an expiresAt field. Ignore it on upgrade.
+    await writeFile(file, JSON.stringify({ ...stored, expiresAt: now + 1 }))
+    now += 10 * 365 * 24 * 60 * 60_000
+    assert.equal((await two.list())[0]?.id, signed.device.id)
+    assert.deepEqual((await two.admit(signed.token, selectedOrigin))?.session, session)
+    await two.bind(signed.token, selectedOrigin, { id: 'after-years', title: 'Still paired' })
+    assert.equal((await one.admit(signed.token, selectedOrigin))?.session?.id, 'after-years')
     await two.revoke(signed.device.id)
     assert.equal(await one.admit(signed.token, selectedOrigin), undefined)
   } finally { await rm(dir, { recursive: true, force: true }) }

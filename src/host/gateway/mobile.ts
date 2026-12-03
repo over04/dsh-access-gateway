@@ -35,6 +35,12 @@ function externalPath(raw: unknown): string {
     !raw.includes('//') && raw.split('/').every(x => /^[a-z0-9_.~-]*$/i.test(x) && x !== '.' && x !== '..') ? raw : mobilePrefix
 }
 
+// Browser storage can time out independently of the durable device grant.
+const cookieMaxAge = 400 * 24 * 60 * 60
+function setDeviceCookie(res: ServerResponse, req: IncomingMessage, token: string, secure: boolean): void {
+  res.setHeader('Set-Cookie', `${cookie}=${token}; HttpOnly; SameSite=Strict; Max-Age=${cookieMaxAge}; Path=${externalPath(req.headers['x-dsh-gateway-path'])}${secure ? '; Secure' : ''}`)
+}
+
 export function mobileHandler(directory: string, relay: MobileRelay) {
   const store = new SettingsStore(join(directory, 'sharing.json'))
   const devices = new DeviceBindings(directory)
@@ -85,21 +91,21 @@ export function mobileHandler(directory: string, relay: MobileRelay) {
       const pair = typeof input.invitation === 'string' && typeof input.name === 'string'
         ? await devices.redeem(input.invitation, input.name, origin.origin) : undefined
       if (!pair) { json(res, 403, { error: 'invalid-invitation' }); return }
-      res.setHeader('Set-Cookie', `${cookie}=${pair.token}; HttpOnly; SameSite=Strict; Max-Age=2592000; Path=${externalPath(req.headers['x-dsh-gateway-path'])}${origin.protocol === 'https:' ? '; Secure' : ''}`)
+      setDeviceCookie(res, req, pair.token, origin.protocol === 'https:')
       json(res, 200, { session: pair.device.session }); return
     }
     const secret = readCookie(req.headers.cookie)
     const scheme = directHttp ? 'http://' : 'https://'
     const requestOrigin = origin?.origin ?? new URL(scheme + req.headers.host).origin
     const device = await devices.admit(secret, requestOrigin)
-    if (!device) { json(res, 401, { error: 'pairing-required' }); return }
+    if (!device || !secret) { json(res, 401, { error: 'pairing-required' }); return }
     if (req.method === 'GET' && path === 'sessions') {
       if (relay.phase().phase !== 'ready') { json(res, 503, { error: 'dsh-offline' }); return }
       json(res, 200, data(await relay.call({ kind: 'sessions' }))); return
     }
     if (req.method === 'POST' && path === 'session') {
       const input = data(await readBody(req))
-      if (relay.phase().phase !== 'ready' || !secret) { json(res, 503, { error: 'dsh-offline' }); return }
+      if (relay.phase().phase !== 'ready') { json(res, 503, { error: 'dsh-offline' }); return }
       const { sessions } = data(await relay.call({ kind: 'sessions' }))
       const chosen = Array.isArray(sessions) ? (sessions as BoundSession[]).find(row => row.id === input.id) : undefined
       if (!chosen) { json(res, 400, { error: 'invalid-session' }); return }
@@ -120,6 +126,9 @@ export function mobileHandler(directory: string, relay: MobileRelay) {
       json(res, 200, { enabled: false }); return
     }
     if (req.method === 'GET' && path === 'state') {
+      if (req.headers['x-dsh-gateway-renew'] === '1') {
+        setDeviceCookie(res, req, secret, requestOrigin.startsWith('https:'))
+      }
       const current = relay.phase()
       if (current.phase !== 'ready') { json(res, 200, { session: device.session, ...current }); return }
       if (!device.session) { json(res, 200, { session: null, ...current }); return }

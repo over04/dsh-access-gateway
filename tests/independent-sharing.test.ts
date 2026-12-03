@@ -74,12 +74,21 @@ test('an independent HTTP listener requires pairing even on localhost and closes
     const headers={Origin:origin,'X-DSH-Gateway-Intent':'1','Content-Type':'application/json'}
     const pair=await fetch(page+'pair',{method:'POST',headers,body:JSON.stringify({invitation:code.invitation,name:'Test device'})})
     assert.equal(pair.status,200)
+    assert.match(pair.headers.getSetCookie()[0] ?? '', /Max-Age=34560000/)
     const cookie=pair.headers.getSetCookie()[0]!.split(';')[0]!
     assert.equal((await fetch(page+'sessions',{headers:{Cookie:cookie}})).status,200)
     assert.equal((await fetch(page+'session',{method:'POST',headers:{...headers,Cookie:cookie},body:JSON.stringify({id:'session-1'})})).status,200)
     assert.equal((await devices.list())[0]?.session?.id,'session-1')
+    const renewHeader = {'X-DSH-Gateway-Renew':'1','X-DSH-Gateway-Path':'/dsh-gateway/'}
+    const renewed = await fetch(page+'state',{headers:{...renewHeader,Cookie:cookie}})
+    assert.equal(renewed.status,200)
+    assert.match(renewed.headers.getSetCookie()[0] ?? '', /Max-Age=34560000; Path=\/dsh-gateway\//)
+    assert.equal(renewed.headers.getSetCookie()[0]?.split(';')[0],cookie)
+    assert.equal((await fetch(page+'state',{headers:renewHeader})).headers.getSetCookie().length,0)
     await devices.revoke((await devices.list())[0]!.id)
-    assert.equal((await fetch(page+'state',{headers:{Cookie:cookie}})).status,401)
+    const revoked = await fetch(page+'state',{headers:{...renewHeader,Cookie:cookie}})
+    assert.equal(revoked.status,401)
+    assert.equal(revoked.headers.getSetCookie().length,0)
     const cleartextProxy = await rawCall(page+'pair',{ Host:'pair.example.test', Origin:'http://pair.example.test',
       'X-Forwarded-Proto':'http','X-DSH-Gateway-Intent':'1','Content-Type':'application/json' },'{}')
     assert.deepEqual(JSON.parse(cleartextProxy.text),{error:'insecure-remote-access'})
