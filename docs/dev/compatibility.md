@@ -5,8 +5,8 @@
 | Windows Server 2025 x64 | Web（Chromium） | 0.2.2-rc.5、0.2.3-alpha.3 | 通过 |
 | macOS 15 ARM64 | Web（Chromium） | 0.2.2-rc.5、0.2.3-alpha.3 | 通过 |
 | Ubuntu 24.04 x64 | Web（Chromium） | 0.2.2-rc.5、0.2.3-alpha.3 | 通过 |
-| Windows x64 | 官方 Desktop | 0.2.2-rc.5 | 安装完成；安装包未提供插件重启接口 |
-| macOS ARM64 | 官方 Desktop | 0.2.2-rc.5 | 安装完成；安装包未提供插件重启接口 |
+| Windows x64 | 官方 Desktop | 0.2.2-rc.5 | [原生验证](https://github.com/over04/dsh-universal-restart/actions/runs/47046356945/job/144046981087)：插件已加载，未提供重启能力 |
+| macOS ARM64 | 官方 Desktop | 0.2.2-rc.5 | 安装包未提供插件重启接口；[原生界面验证](https://github.com/over04/dsh-universal-restart/actions/runs/47046826125)进行中 |
 
 [三平台 Web 测试记录](https://github.com/over04/dsh-universal-restart/actions/runs/47044324647)
 
