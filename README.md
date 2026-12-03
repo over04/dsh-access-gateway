@@ -1,18 +1,21 @@
 # DSH 跨平台重启
 
-从 DSH 左下角「更多 → 重启」打开确认弹窗，确认后重启 DSH 进程。
+[![Web 测试](https://img.shields.io/badge/Web-Windows%20%7C%20macOS%20%7C%20Linux-4078a0)](docs/dev/compatibility.md)
+[![Git 预览](https://img.shields.io/badge/Git-预览通道-5865a3)](https://github.com/over04/plugin-index)
 
-| 功能 | 说明 |
+从 DSH 左下角「更多 → 重启」打开确认弹窗，确认后重启进程。
+
+| 功能 | 说明与实拍 |
 | --- | --- |
-| Web 重启 | 重启运行 `dsh web` 的主机进程，重新连接原页面。 |
-| Desktop 重启 | 通过桌面客户端的重启接口重新启动应用及 Host。 |
+| **Web 重启** | 确认后重启 `dsh web`，浏览器重新连接原会话。<br><a href="docs/screenshots/web-restart.webp"><img src="docs/screenshots/web-restart.webp" alt="DSH Web 左下角重启菜单与确认弹窗" width="440"></a> |
+| **Desktop 重启** | 通过桌面客户端提供的重启接口重新启动应用和 Host。验证状态见兼容性报告。 |
 
 ## Git 安装
 
-在插件管理器中添加 Git 来源并选择对应通道：
+在 DSH「插件 → 发现」中选择「DSH 跨平台重启」的预览版。通过 Git 添加时，使用索引所列的完整提交哈希：
 
 ```text
-git+https://github.com/over04/dsh-universal-restart.git#dev
+git+https://github.com/over04/dsh-universal-restart.git#<提交哈希>
 ```
 
 [兼容性报告](docs/dev/compatibility.md) · [开发文档](docs/dev/README.md)

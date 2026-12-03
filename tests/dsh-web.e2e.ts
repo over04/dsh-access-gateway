@@ -58,7 +58,7 @@ test('installed Web plugin cancels without effects and restarts the actual DSH p
       JSON.stringify(documents) + '\n- id: session-telemetry-otel\n  disabled: true\n')
     await writeFile(runner, "import { appendFileSync } from 'node:fs';\n" +
       "appendFileSync(process.env.DSH_RESTART_TEST_PID, String(process.pid)+'\\n');\n")
-    const install = spawn(process.execPath, [cli, 'plugin', '--profile', 'web', 'add', 'file:' + packageRoot,
+    const install = spawn(process.execPath, [cli, 'plugin', '--profile', 'web', 'add', process.env.DSH_PLUGIN_SPEC ?? 'file:' + packageRoot,
       '--store-dir', join(work, 'store')], { cwd: work, env, stdio: 'inherit' })
     assert.equal(await completion(install), 0)
     original = spawn(process.execPath, ['--import', pathToFileURL(runner).href, cli, 'web', '--patch', patch, '--port', new URL(origin).port, '--no-open'],
@@ -130,15 +130,31 @@ test('installed Web plugin cancels without effects and restarts the actual DSH p
     const trigger = page.locator('button[data-signed-out][aria-haspopup="menu"]:visible')
     let posts = 0
     page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === endpoint) posts++ })
+    const demo = process.env.DSH_RESTART_SCREENSHOTS
+    if (demo) await mkdir(demo, { recursive: true })
     const item = page.getByRole('menuitem', { name: 'Restart', exact: true })
     const dialog = page.getByRole('dialog', { name: 'Restart DSH?' })
     await trigger.click()
+    if (demo) {
+      await item.waitFor()
+      const menu = page.getByRole('menu').filter({ has: item })
+      const box = await menu.boundingBox()
+      const anchor = await trigger.boundingBox()
+      if (!box || !anchor) throw new Error('Missing menu screenshot bounds')
+      const y = Math.max(0, Math.floor(Math.min(box.y, anchor.y) - 12))
+      await page.screenshot({ path: join(demo, 'menu.png'), clip: { x: 0, y, width: 295, height: Math.min(820 - y, Math.ceil(anchor.y + anchor.height + 8 - y)) } })
+    }
     await item.click({ timeout: 7000 }).catch(async error => {
       console.log(await page.getByRole('menu').evaluateAll(list => list.map(el => ({
         html: el.outerHTML.slice(0, 2200), role: el.getAttribute('role'),
       }))))
       throw error
     })
+    if (demo) {
+      const box = await dialog.boundingBox()
+      if (!box) throw new Error('Missing dialog screenshot bounds')
+      await page.screenshot({ path: join(demo, 'confirm.png'), clip: { x: Math.floor(box.x - 18), y: Math.floor(box.y - 16), width: Math.ceil(box.width + 36), height: Math.ceil(box.height + 32) } })
+    }
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     await dialog.waitFor({ state: 'hidden' })
     assert.equal(posts, 0)
