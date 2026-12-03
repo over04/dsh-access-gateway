@@ -165,7 +165,19 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
     assert.equal(typeof first.status.instance, 'string', 'Report an opaque Host instance identifier')
     let restartPosts = 0
     first.page.on('request', request => {
-      if (request.method() === 'POST' && new URL(request.url()).pathname === endpoint) restartPosts += 1
+      if (request.method() === 'POST' && new URL(request.url()).pathname === endpoint) {
+        restartPosts += 1
+        console.log('Native Desktop restart POST observed', { count: restartPosts })
+      }
+    })
+    first.page.on('response', response => {
+      if (response.request().method() !== 'POST' || new URL(response.url()).pathname !== endpoint) return
+      console.log('Native Desktop restart response', { http: response.status() })
+      if (response.ok()) return
+      void response.json().then((body: unknown) => {
+        if (body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' &&
+            /^[a-z-]{1,48}$/.test(body.error)) console.log('Native Desktop restart failure code:', body.error)
+      }).catch(() => {})
     })
     const editor = first.page.locator('[data-composer-input][contenteditable="true"]:visible').first()
     const fixtureText = 'Official Desktop restart fixture'
@@ -175,6 +187,14 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
     await originalTranscript.waitFor({ timeout: 20_000 })
     const originalUrl = new URL(first.page.url())
     const originalSessionLink = originalUrl.pathname + originalUrl.search + originalUrl.hash
+    const readDebugFlag = (pid: number) => {
+      const command = processes().find(row => row.pid === pid)?.command ?? ''
+      const values = [...command.matchAll(/--remote-debugging-port(?:=|\s+)"?(\d{1,5})/g)].map(match => match[1])
+      return { matchesOriginalPort: values.includes(String(port)), forms: values.length,
+        quotedSwitch: command.includes('"--remote-debugging-port='),
+        splitSwitch: /--remote-debugging-port\s+/.test(command) }
+    }
+    console.log('Native Desktop original debug switch', readDebugFlag(original.app))
     const trigger = first.page.locator('button[data-signed-out][aria-haspopup="menu"]:visible').first()
     await trigger.click()
     await first.page.getByRole('menuitem', { name: /^(Restart|重启)$/ }).click()
@@ -209,6 +229,8 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
     else assert.ok(ended.signal !== null || (ended.code !== null && ended.code !== 0),
       'Windows app must not exit through its normal graceful code 0 path')
     assert.equal(restartPosts, 1, 'Only the confirmed action submitted a restart request')
+    console.log('Native Desktop replacement processes', { original, relaunched: newPair, oldAppExit: ended,
+      debugPort: readDebugFlag(newPair.app) })
     const reopened = await attach(port)
     browser = reopened
     const next = await livePage(reopened)
