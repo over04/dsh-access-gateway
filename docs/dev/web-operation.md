@@ -1,5 +1,15 @@
 # Web 启动选项与故障恢复
 
+## 从旧重启插件切换
+
+`dsh-universal-restart` 与 `dsh-access-gateway` 是两个插件。更新访问网关不会自动移除旧插件。如果启动日志同时列出它们，并出现 `EADDRINUSE`，先在运行 DSH 的主机移除旧插件：
+
+```bash
+dsh plugin --profile web remove dsh-universal-restart
+```
+
+移除插件只改变下次启动的加载配置，不会结束旧进程。按下文检查 3080 是否仍被占用，等端口释放后只启动一次 `dsh web --no-open`。Linux 也可用 `ss -ltnp 'sport = :3080'` 查询监听 PID。
+
 ## 临时跳过端口接管
 
 `DSH_ACCESS_GATEWAY_SKIP_TAKEOVER=1` 是访问网关的环境变量。它只对本次启动生效：由 DSH Web 自己监听原地址和端口，插件不启动接管进程。无需卸载插件，也不改配置、会话或 DSH 原生验证。下一次不带这个变量启动，即恢复正常接管。
