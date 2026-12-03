@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
+import { get as httpGet, type IncomingHttpHeaders } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -14,6 +15,17 @@ function completion(child: ChildProcess) {
   return new Promise<number | null>((ok, fail) => {
     child.once('error', fail)
     child.once('exit', ok)
+  })
+}
+
+function probeEntry(entry: string, headers: Record<string, string>) {
+  return new Promise<{ status: number | undefined; headers: IncomingHttpHeaders }>((resolve, reject) => {
+    const req = httpGet(entry, { headers }, response => {
+      response.resume()
+      resolve({ status: response.statusCode, headers: response.headers })
+    })
+    req.setTimeout(5000, () => req.destroy(new Error('entry probe timed out')))
+    req.on('error', reject)
   })
 }
 
@@ -147,13 +159,13 @@ if (count >= 2) {
     page.on('console', message => { if (message.type() === 'error') console.log('browser:', message.text()) })
     if (!edge && bind === '127.0.0.1') {
       const navigation = { 'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' }
-      const rejected = await fetch(entry, { headers: { ...navigation, 'X-Forwarded-For': '192.0.2.10' }, redirect: 'manual' })
+      const rejected = await probeEntry(entry, { ...navigation, 'X-Forwarded-For': '192.0.2.10' })
       assert.equal(rejected.status, 401, 'Proxy-shaped requests keep DSH authentication')
-      assert.equal(rejected.headers.has('Set-Cookie'), false)
-      const exchange = await fetch(entry, { headers: navigation, redirect: 'manual' })
+      assert.equal(Boolean(rejected.headers['set-cookie']), false)
+      const exchange = await probeEntry(entry, navigation)
       assert.equal(exchange.status, 303, 'A fresh direct loopback browser navigation gets native sign-in')
-      assert.equal(exchange.headers.get('Location'), '/')
-      assert.ok(exchange.headers.getSetCookie().some(cookie => /HttpOnly/i.test(cookie)))
+      assert.equal(exchange.headers.location, '/')
+      assert.ok(exchange.headers['set-cookie']?.some(cookie => /HttpOnly/i.test(cookie)))
       await page.goto(entry)
       assert.equal(new URL(page.url()).searchParams.has('token'), false)
     } else await page.goto(url)

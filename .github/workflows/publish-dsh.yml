@@ -2,7 +2,7 @@ name: Publish DSH distribution
 on:
   push:
     branches: [dev]
-    paths: [src/**, lib/**, cordis.patch.yml, package.json, package-lock.json, .github/workflows/publish-dsh.yml, scripts/publish-dsh.ts]
+    paths: [src/**, lib/**, cordis.patch.yml, package.json, package-lock.json, .github/workflows/publish-dsh.yml, scripts/publish-dsh.ts, tests/dsh-web.e2e.ts]
   workflow_dispatch:
     inputs:
       publish_stable:
