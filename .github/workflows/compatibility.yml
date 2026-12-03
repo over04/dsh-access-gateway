@@ -12,12 +12,12 @@ permissions:
   contents: read
 jobs:
   dsh-web:
-    if: inputs.release_gate || github.event_name != 'push' || (!contains(github.event.head_commit.message, '[verify-web-platforms]') && !contains(github.event.head_commit.message, '[reuse-desktop-ci]') && !contains(github.event.head_commit.message, '[test-desktop]') && !contains(github.event.head_commit.message, '[test-desktop-windows]') && !contains(github.event.head_commit.message, '[test-desktop-macos]'))
+    if: inputs.release_gate || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[verify-gateway]') || contains(github.event.head_commit.message, '[verify-ci-speed]')
     name: Web / ${{ matrix.os }} / ${{ matrix.dsh }}
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.release_gate && '["windows-2025","macos-15"]' || '["ubuntu-24.04","windows-2025","macos-15"]') }}
+        os: [ubuntu-24.04, windows-2025, macos-15]
         dsh: [0.2.2-rc.5, 0.2.3-alpha.3]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -33,17 +33,29 @@ jobs:
       - name: Install pnpm for DSH plugin management
         run: npm install --global pnpm@11.25.0 && pnpm --version
       - run: npm ci
-      - if: ${{ !inputs.release_gate }}
-        run: npm test
-      - if: inputs.release_gate
-        run: npm run build && node --test tests/web-{takeover,startup}.test.ts
+      - run: npm test
       - run: git diff --exit-code -- lib
-      - run: npx playwright install --with-deps chromium
+      - name: Prepare Chromium headless shell on Linux
+        if: runner.os == 'Linux'
+        run: npx --no-install playwright install --with-deps --only-shell chromium
+      - name: Prepare Chromium headless shell on macOS
+        if: runner.os == 'macOS'
+        run: npx --no-install playwright install --only-shell chromium
+      - name: Restore stock DSH
+        id: stock-dsh
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/dsh-runtime
+          key: stock-dsh-v1-${{ matrix.os }}-${{ runner.arch }}-node24.22.3-${{ matrix.dsh }}
       - name: Install stock DSH
+        if: steps.stock-dsh.outputs.cache-hit != 'true'
         run: npm install --prefix "$RUNNER_TEMP/dsh-runtime" --no-audit --no-fund "@deepseek-ai/dsh@${{ matrix.dsh }}"
+      - name: Check stock DSH version
+        run: node "$RUNNER_TEMP/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js" --version | grep -Fx '${{ matrix.dsh }}'
       - name: Verify hot install and toggle do not restart
         run: DSH_CLI="$RUNNER_TEMP/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js" node --test tests/dsh-hot-load.e2e.ts
       - name: Verify live restart
         env:
-          DSH_GATEWAY_VERIFY: ${{ contains(github.event.head_commit.message, '[verify-gateway]') && '1' || '0' }}
-        run: DSH_CLI="$RUNNER_TEMP/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js" npm run test:web
+          DSH_GATEWAY_VERIFY: '1'
+          PW_USE_SYSTEM_CHROME: ${{ runner.os == 'Windows' && '1' || '0' }}
+        run: DSH_CLI="$RUNNER_TEMP/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js" node --test tests/dsh-web.e2e.ts

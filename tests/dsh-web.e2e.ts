@@ -140,7 +140,8 @@ if (count >= 2) {
       throw new Error('Restart progress did not complete')
     }
     const device = process.env.PW_BROWSER === 'webkit' ? webkit : chromium
-    browser = await device.launch(process.env.PW_EXECUTABLE ? { executablePath: process.env.PW_EXECUTABLE } : {})
+    browser = await device.launch(process.env.PW_EXECUTABLE ? { executablePath: process.env.PW_EXECUTABLE }
+      : device === chromium && process.env.PW_USE_SYSTEM_CHROME === '1' ? { channel: 'chrome' } : {})
     const page = await browser.newPage({ ...(process.env.DSH_RESTART_MOBILE === '1'
       ? devices['iPhone 15'] : { viewport: { width: 1280, height: 820 } }), locale: 'en-US' })
     page.on('console', message => { if (message.type() === 'error') console.log('browser:', message.text()) })

@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify-web:
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[verify-web-platforms]')
+    if: github.event_name == 'push' && !contains(github.event.head_commit.message, '[verify-gateway]') && !contains(github.event.head_commit.message, '[verify-ci-speed]') && !contains(github.event.head_commit.message, '[test-desktop]') && !contains(github.event.head_commit.message, '[test-desktop-windows]') && !contains(github.event.head_commit.message, '[test-desktop-macos]') && !contains(github.event.head_commit.message, '[reuse-desktop-ci]')
     uses: ./.github/workflows/compatibility.yml
     permissions:
       contents: read
@@ -24,7 +24,7 @@ jobs:
       release_gate: true
   publish:
     needs: verify-web
-    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[verify-gateway]') && (needs.verify-web.result == 'success' || needs.verify-web.result == 'skipped') }}
+    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[verify-gateway]') && !contains(github.event.head_commit.message, '[verify-ci-speed]') && !contains(github.event.head_commit.message, '[test-desktop]') && !contains(github.event.head_commit.message, '[test-desktop-windows]') && !contains(github.event.head_commit.message, '[test-desktop-macos]') && (needs.verify-web.result == 'success' || needs.verify-web.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
