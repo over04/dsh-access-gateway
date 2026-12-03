@@ -33,3 +33,9 @@ test('Windows may quote an entire command-line argument', () => {
   assert.deepEqual(desktopArgs('"DeepSeek Harness.exe" "--user-data-dir=C:\\Test Data" "--remote-debugging-port=64735"', {}),
     ['--user-data-dir=C:\\Test Data', '--remote-debugging-port=64735', '--remote-debugging-address=127.0.0.1'])
 })
+
+test('Windows keeps an explicit ephemeral debugging port', () => {
+  assert.deepEqual(desktopArgs('DeepSeek Harness.exe --remote-debugging-port=0', {}, 'win32'),
+    ['--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1'])
+  assert.deepEqual(desktopArgs('DeepSeek Harness --remote-debugging-port=0', {}, 'darwin'), [])
+})

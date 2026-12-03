@@ -64,14 +64,14 @@ export async function desktopSnapshot(target: DesktopTarget): Promise<NativeProc
 }
 
 /** Keep only the instance-selecting flags, never shell fragments or credentials. */
-export function desktopArgs(command: string, env: NodeJS.ProcessEnv): string[] {
+export function desktopArgs(command: string, env: NodeJS.ProcessEnv, platform: DesktopPlatform = 'darwin'): string[] {
   const argv: string[] = []
   // Win32 may quote an entire argv element rather than only its value.
   const flag = /(?:^|\s)(?:"--user-data-dir=([^"]+)"|--user-data-dir="([^"]+)"|--user-data-dir=([^\s"]+))(?=\s|$)/.exec(command)
   const userData = env.DSH_DESKTOP_USER_DATA_DIR || flag?.[1] || flag?.[2] || flag?.[3]
   if (userData && (isAbsolute(userData) || win32.isAbsolute(userData))) argv.push('--user-data-dir=' + userData)
   const devtools = /(?:^|\s)"?--remote-debugging-port="?(\d{1,5})"?(?=\s|$)/.exec(command)?.[1]
-  if (devtools && Number(devtools) > 0 && Number(devtools) <= 65535) {
+  if (devtools && (Number(devtools) > 0 || platform === 'win32') && Number(devtools) <= 65535) {
     argv.push('--remote-debugging-port=' + devtools, '--remote-debugging-address=127.0.0.1')
   }
   return argv
@@ -85,7 +85,7 @@ export function matchDesktop(target: DesktopTarget, rows: NativeProcess[], env: 
       !samePath(target.platform, app.image, target.executable) || !samePath(target.platform, host.image, target.executable) ||
       /(?:^|\s)--type=/.test(app.command) || /[\\/]dsh-desktop-host[\\/]lib[\\/]index\.js(?:["\s]|$)/i.test(app.command) ||
       !/[\\/]dsh-desktop-host[\\/]lib[\\/]index\.js(?:["\s]|$)/i.test(host.command)) return null
-  return { app, host, argv: desktopArgs(app.command, env) }
+  return { app, host, argv: desktopArgs(app.command, env, target.platform) }
 }
 
 export function sameIdentity(os: DesktopPlatform, a: NativeProcess, b: NativeProcess): boolean {
