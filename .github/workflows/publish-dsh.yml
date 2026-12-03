@@ -15,7 +15,16 @@ concurrency:
   group: dsh-dist-publisher
   cancel-in-progress: false
 jobs:
+  verify-web:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[verify-web-platforms]')
+    uses: ./.github/workflows/compatibility.yml
+    permissions:
+      contents: read
+    with:
+      release_gate: true
   publish:
+    needs: verify-web
+    if: ${{ !cancelled() && (needs.verify-web.result == 'success' || needs.verify-web.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -37,10 +46,10 @@ jobs:
           git diff --exit-code "$candidate" HEAD -- src lib cordis.patch.yml package.json package-lock.json
           echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
       - name: Verify normal source changes
-        if: steps.verified.outputs.candidate == ''
+        if: steps.verified.outputs.candidate == '' && needs.verify-web.result != 'success'
         run: npm test
       - name: Rebuild the tested candidate
-        if: steps.verified.outputs.candidate != ''
+        if: steps.verified.outputs.candidate != '' || needs.verify-web.result == 'success'
         run: npm run build
       - run: git diff --exit-code -- lib
       - name: Verify publisher
@@ -61,7 +70,7 @@ jobs:
           appendFileSync(process.env.GITHUB_OUTPUT, 'hash=' + hash + '\n');
           JS
       - name: Install the published Git hash and verify restart
-        if: steps.publish.outputs.hash != '' && steps.verified.outputs.candidate == ''
+        if: steps.publish.outputs.hash != '' && steps.verified.outputs.candidate == '' && needs.verify-web.result != 'success'
         env:
           DIST_HASH: ${{ steps.publish.outputs.hash }}
         run: |
@@ -78,6 +87,11 @@ jobs:
         run: |
           git diff --exit-code "$VERIFIED_CANDIDATE" "$DIST_HASH" -- src lib cordis.patch.yml
           git show "$DIST_HASH:package.json" | node --input-type=module -e 'const s=JSON.parse(await new Response(process.stdin).text()); if (!/-dev\.\d+$/.test(s.version)) process.exit(1)'
+      - name: Verify distribution matches the Web gate
+        if: steps.publish.outputs.hash != '' && needs.verify-web.result == 'success'
+        env:
+          DIST_HASH: ${{ steps.publish.outputs.hash }}
+        run: git diff --exit-code "$GITHUB_SHA" "$DIST_HASH" -- src lib cordis.patch.yml
       - name: Trigger immediate index sync
         if: steps.publish.outputs.hash != '' || github.event_name == 'workflow_dispatch' || github.run_attempt > 1
         env:

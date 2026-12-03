@@ -16,7 +16,13 @@ export function localAuthority(request: IncomingMessage): boolean {
 }
 
 export function sameOriginPost(request: IncomingMessage): boolean {
-  if (!localAuthority(request) || request.headers['sec-fetch-site'] !== 'same-origin' ||
+  return localAuthority(request) && request.headers['sec-fetch-site'] === 'same-origin' && sameWebOriginPost(request)
+}
+
+/** A same-origin HTTP LAN POST may lack Fetch Metadata on older browsers. */
+export function sameWebOriginPost(request: IncomingMessage): boolean {
+  const site = request.headers['sec-fetch-site']
+  if (request.method !== undefined && request.method !== 'POST' || site !== undefined && site !== 'same-origin' ||
       request.headers['x-dsh-restart-confirm'] !== '1' ||
       typeof request.headers.origin !== 'string') return false
   try {

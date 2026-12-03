@@ -7,9 +7,9 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { chromium, webkit } from 'playwright'
+import { chromium, devices, webkit } from 'playwright'
+import { fixtureProxy } from './fixtures/reverse-proxy.ts'
 
-const endpoint = '/api/dsh-universal-restart'
 function completion(child: ChildProcess) {
   return new Promise<number | null>((ok, fail) => {
     child.once('error', fail)
@@ -17,11 +17,11 @@ function completion(child: ChildProcess) {
   })
 }
 
-async function freePort() {
+async function freePort(host: string) {
   const server = createServer()
   return new Promise<number>((ok, fail) => {
     server.on('error', fail)
-    server.listen(0, '127.0.0.1', () => {
+    server.listen(0, host, () => {
       const address = server.address()
       if (!address || typeof address === 'string') return fail(new Error('No TCP port'))
       server.close(() => ok(address.port))
@@ -41,13 +41,21 @@ test('installed Web plugin cancels without effects and restarts the actual DSH p
   const runner = join(work, 'launch.mjs')
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: work, USERPROFILE: work, DSH_HOME: home, PNPM_HOME: join(work, 'pnpm'),
     XDG_CACHE_HOME: join(work, 'cache'), DEEPSEEK_API_KEY: 'sk-restart-local-test', DEEPSEEK_BASE_URL: 'http://127.0.0.1:1',
-    DSH_RESTART_TEST_PID: pidFile, DSH_RESTART_TEST_CLI: cli }
+    DSH_RESTART_TEST_PID: pidFile, DSH_RESTART_TEST_HELPER: join(work, 'helper.pid'), DSH_RESTART_TEST_CLI: cli, npm_config_cache: join(work, 'npm-cache') }
   // The test launches DSH directly. Do not inherit service-manager markers
   // from the Actions runner service, which does not supervise this DSH child.
   for (const key of ['INVOCATION_ID', 'JOURNAL_STREAM', 'LAUNCH_JOBKEY_LABEL', 'PM2_HOME',
     'WINSW_EXECUTABLE', 'NSSM_SERVICE_NAME', 'DOTNET_RUNNING_IN_CONTAINER', 'container',
     'DSH_UNIVERSAL_RESTART_MODE']) delete env[key]
-  const origin = 'http://127.0.0.1:' + await freePort()
+  const bind = process.env.DSH_RESTART_BIND ?? '127.0.0.1'
+  const privateOrigin = 'http://' + bind + ':' + await freePort(bind)
+  const base = process.env.DSH_RESTART_TEST_PROXY === '1' ? '/dsh' : ''
+  const edge = base ? await fixtureProxy(privateOrigin, base) : undefined
+  const origin = edge?.origin ?? privateOrigin
+  const entry = origin + base + '/'
+  const endpoint = base + '/api/dsh-universal-restart'
+  const progress = endpoint + '/progress'
+  const helperFile = join(work, 'helper.pid')
   const output: string[] = []
   let original: ChildProcess | undefined
   let relaunchedPid: number | undefined
@@ -56,54 +64,85 @@ test('installed Web plugin cancels without effects and restarts the actual DSH p
     await mkdir(workspace, { recursive: true })
     await writeFile(patch, '- id: workspace-controller\n  config:\n    documentsDirectory: ' +
       JSON.stringify(documents) + '\n- id: session-telemetry-otel\n  disabled: true\n')
-    await writeFile(runner, "import { appendFileSync } from 'node:fs';\n" +
-      "appendFileSync(process.env.DSH_RESTART_TEST_PID, String(process.pid)+'\\n');\n")
+    await writeFile(runner, `import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+let count = 0; try { count = readFileSync(process.env.DSH_RESTART_TEST_PID, 'utf8').trim().split('\\n').length; } catch {}
+appendFileSync(process.env.DSH_RESTART_TEST_PID, String(process.pid)+'\\n');
+if (process.env.DSH_RESTART_MANAGED_TOKEN) writeFileSync(process.env.DSH_RESTART_TEST_HELPER, String(process.ppid));
+if (count >= 2) {
+  console.log('Fixture backend is warming up');
+  console.error('Fixture stderr: https://fixture.invalid/?token=do-not-show');
+  await new Promise(resolve => setTimeout(resolve, 3500));
+  if (process.env.DSH_RESTART_EXPECT_FAILURE === '1') process.exit(38);
+}
+`)
     const install = spawn(process.execPath, [cli, 'plugin', '--profile', 'web', 'add', process.env.DSH_PLUGIN_SPEC ?? 'file:' + packageRoot,
       '--store-dir', join(work, 'store')], { cwd: work, env, stdio: 'inherit' })
     assert.equal(await completion(install), 0)
-    original = spawn(process.execPath, ['--import', pathToFileURL(runner).href, cli, 'web', '--patch', patch, '--port', new URL(origin).port, '--no-open'],
+    original = spawn(process.execPath, ['--import', pathToFileURL(runner).href, cli, 'web', '--patch', patch, '--host', bind, '--port', new URL(privateOrigin).port, '--no-open', ...(base ? ['--public-url', entry] : [])],
       { cwd: workspace, env, stdio: ['ignore', 'pipe', 'pipe'] })
     const oldExit = completion(original)
     for (const stream of [original.stdout, original.stderr]) stream?.on('data', bytes => output.push(String(bytes)))
+    assert.equal(await Promise.race([oldExit, sleep(30_000, -1, { ref: false })]), 0,
+      'First automatic takeover stops the original DSH without clicking Restart')
+    console.log('First DSH exited; waiting for the unchanged entry to come back')
     let url: string | undefined
     const deadline = Date.now() + 35_000
     do {
-      url = output.join('').match(/http:\/\/127\.0\.0\.1:\d+\/\?token=[\w-]+/)?.[0]
-      if (url) break
-      if (original.exitCode !== null) throw new Error(output.join('').replace(/token=[\w-]+/g, 'token=[redacted]'))
+      url = output.join('').match(/http:\/\/[^?\s]+\?token=[\w-]+/g)?.filter(value => value.startsWith(entry)).at(-1)
+      const surface = url ? await fetch(entry, { signal: AbortSignal.timeout(1000), redirect: 'manual' }).catch(() => null) : null
+      if (surface?.ok || surface?.status === 401) break
+      url = undefined
       await sleep(100)
     } while (Date.now() < deadline)
-    assert.ok(url, 'DSH announced its browser entry')
+    assert.ok(url, 'DSH announced its browser entry: ' + output.join('').replace(/[?]token=[^\s]+/g, '[redacted]'))
     if (process.env.DSH_RESTART_HOST_ONLY === '1') {
+      console.log('Entry responding; checking owner access and the restart page')
       const login = await fetch(url, { redirect: 'manual' })
       const cookie = login.headers.getSetCookie().map(row => row.split(';')[0]).join('; ')
       assert.ok(cookie, 'DSH issued a browser cookie')
-      const headers = { Cookie: cookie, Origin: origin, 'Sec-Fetch-Site': 'same-origin', 'X-DSH-Restart-Confirm': '1' }
-      const state = await fetch(origin + endpoint, { headers })
-      assert.equal(state.status, 200)
-      const first = await state.json()
+      const headers = { Cookie: cookie, Origin: origin, 'X-DSH-Restart-Confirm': '1', 'X-DSH-Restart-Return': base + '/somewhere#retained', 'X-DSH-Restart-Progress-Path': progress }
+      const first = await fetch(origin + endpoint, { headers }).then(res => res.json())
       assert.equal(first.supported, true)
+      assert.equal((await fetch(origin + endpoint, { headers: { ...headers, Origin: 'https://outside.invalid' }, method: 'POST' })).status, 403)
       const response = await fetch(origin + endpoint, { headers, method: 'POST' })
       assert.equal(response.status, 202, await response.text())
-      assert.equal(await oldExit, 0)
+      const progressCookie = response.headers.getSetCookie()[0]?.split(';')[0] ?? ''
+      assert.ok(progressCookie)
+      assert.equal((await fetch(origin + progress)).status, 403)
+      const read = () => fetch(origin + progress + '/status', { headers: { Cookie: progressCookie } })
       const limit = Date.now() + 30_000
+      let sawLogs = false
       while (Date.now() < limit) {
-        const changed = await fetch(origin + endpoint, { headers, signal: AbortSignal.timeout(2000) }).catch(() => null)
-        if (changed?.ok) {
-          const next = await changed.json()
-          assert.notEqual(next.instance, first.instance)
-          const pids = (await readFile(pidFile, 'utf8')).trim().split('\n').map(Number)
-          relaunchedPid = pids.at(-1)
-          assert.ok(relaunchedPid && relaunchedPid !== original.pid)
+        const state = await read()
+        assert.equal(state.status, 200)
+        const next = await state.json()
+        if (next.lines.some((line: {text: string}) => line.text.includes('Fixture backend is warming up'))) {
+          sawLogs = true
+          assert.ok(!JSON.stringify(next).includes('do-not-show'))
+          assert.equal((await fetch(origin + progress, { headers: { Cookie: progressCookie } })).status, 200)
+        }
+        if (next.phase === 'ready') {
+          assert.equal(next.target, base + '/somewhere#retained')
+          assert.ok(sawLogs)
+          const current = await fetch(origin + endpoint, { headers }).then(res => res.json())
+          assert.notEqual(current.instance, first.instance)
           return
         }
-        await sleep(300)
+        if (next.phase === 'failed') {
+          assert.equal(process.env.DSH_RESTART_EXPECT_FAILURE, '1', JSON.stringify(next))
+          assert.match(next.error, /38/)
+          assert.ok(sawLogs)
+          assert.equal((await fetch(origin + progress, { headers: { Cookie: progressCookie } })).status, 200)
+          return
+        }
+        await sleep(150)
       }
-      throw new Error('Restarted DSH did not accept the original browser cookie')
+      throw new Error('Restart progress did not complete')
     }
     const device = process.env.PW_BROWSER === 'webkit' ? webkit : chromium
     browser = await device.launch(process.env.PW_EXECUTABLE ? { executablePath: process.env.PW_EXECUTABLE } : {})
-    const page = await browser.newPage({ viewport: { width: 1280, height: 820 }, locale: 'en-US' })
+    const page = await browser.newPage({ ...(process.env.DSH_RESTART_MOBILE === '1'
+      ? devices['iPhone 15'] : { viewport: { width: 1280, height: 820 } }), locale: 'en-US' })
     page.on('console', message => { if (message.type() === 'error') console.log('browser:', message.text()) })
     await page.goto(url)
     const onboarding = page.getByRole('button', { name: 'Continue', exact: true })
@@ -128,6 +167,9 @@ test('installed Web plugin cancels without effects and restarts the actual DSH p
     await history.waitFor({ timeout: 15_000 })
     const before = new URL(page.url())
     const trigger = page.locator('button[data-signed-out][aria-haspopup="menu"]:visible')
+    if (process.env.DSH_RESTART_MOBILE === '1' && !await trigger.isVisible()) {
+      await page.locator('[data-sidebar-opener]:visible').first().click()
+    }
     let posts = 0
     page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === endpoint) posts++ })
     const demo = process.env.DSH_RESTART_SCREENSHOTS
@@ -162,8 +204,15 @@ test('installed Web plugin cancels without effects and restarts the actual DSH p
     await trigger.click()
     await item.click()
     await dialog.getByRole('button', { name: 'Restart', exact: true }).click()
-    assert.equal(await Promise.race([oldExit, sleep(30_000).then(() => { throw new Error('Old process did not exit') })]), 0)
-    await dialog.waitFor({ state: 'detached', timeout: 50_000 })
+    await page.waitForURL(origin + progress)
+    assert.ok(await page.getByRole('heading', { name: 'Restarting DSH' }).isVisible())
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    await page.locator('#logs').filter({ hasText: 'Fixture backend is warming up' }).waitFor()
+    if (demo) await page.screenshot({ path: join(demo, 'progress.png') })
+    await page.reload()
+    await page.locator('#logs').filter({ hasText: 'Fixture backend is warming up' }).waitFor()
+    assert.equal(await page.getByText('do-not-show', { exact: false }).count(), 0)
+    await page.waitForURL(before.href, { timeout: 45_000 })
     await history.waitFor({ timeout: 12_000 })
     const after = new URL(page.url())
     assert.equal(after.pathname + after.search + after.hash, before.pathname + before.search + before.hash)
@@ -172,14 +221,16 @@ test('installed Web plugin cancels without effects and restarts the actual DSH p
     assert.notEqual(fresh.data.instance, first.data.instance)
     const pids = (await readFile(pidFile, 'utf8')).trim().split('\n').map(Number)
     relaunchedPid = pids.at(-1)
-    assert.equal(pids.length, 2)
+    assert.equal(pids.length, 3)
     assert.equal(pids[0], original.pid)
     assert.ok(relaunchedPid && relaunchedPid !== original.pid)
     assert.equal(posts, 1)
   } finally {
     await browser?.close()
+    edge?.close()
     const pids = (await readFile(pidFile, 'utf8').catch(() => '')).trim().split('\n').map(Number)
-    for (const pid of new Set([original?.pid, relaunchedPid, ...pids])) {
+    const helper = Number(await readFile(helperFile, 'utf8').catch(() => ''))
+    for (const pid of new Set([helper, original?.pid, relaunchedPid, ...pids])) {
       if (!pid || !Number.isSafeInteger(pid)) continue
       try { process.kill(pid, 'SIGTERM') } catch {}
     }

@@ -1,5 +1,19 @@
 # 兼容性报告
 
+## 当前验证状态
+
+| 运行方式 | DSH 版本 | 当前结果 |
+| --- | --- | --- |
+| Desktop · Windows | 0.2.2-rc.5 | 沿用[官方应用强制重启通过记录](https://github.com/over04/dsh-universal-restart/actions/runs/47048942032)，本次未改动 |
+| Desktop · macOS | 0.2.2-rc.5 | 沿用[官方应用强制重启通过记录](https://github.com/over04/dsh-universal-restart/actions/runs/47048407678/job/144053849909)，本次未改动 |
+| Web · Windows | 0.2.2-rc.5、0.2.3-alpha.3 | 新流程待 CI 验证 |
+| Web · macOS | 0.2.2-rc.5、0.2.3-alpha.3 | 新流程待 CI 验证 |
+| Web · Linux | 0.2.2-rc.5、0.2.3-alpha.3 | 自动接管、重启中刷新、日志与恢复原会话通过 |
+
+访问方式单独验证：iPhone 尺寸 WebKit 模拟、带路径前缀的本地反向代理通过。真机 Safari 和真实 NPM 部署待测。
+
+## Web 原重启流程和 Desktop
+
 | 主机 | 客户端 | DSH 版本 | 验收结果 |
 | --- | --- | --- | --- |
 | Windows Server 2025 x64 | Web（Chromium） | 0.2.2-rc.5、0.2.3-alpha.3 | 通过 |
