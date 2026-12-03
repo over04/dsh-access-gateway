@@ -1,0 +1,27 @@
+name: Verify before merge
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: over04/plugin-index/.github/workflows/verify.yml@main
+    with:
+      runtime: 'lib/host/index.js,lib/host/relaunch.js,lib/host/security.js,lib/host/wait-and-launch.js,lib/client/index.js,cordis.patch.yml,package.json,package-lock.json'
+      test: 'npm test'
+
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require dev as the source branch
+        env:
+          HEAD: ${{ github.head_ref }}
+        run: |
+          if [ "$HEAD" != "dev" ]; then
+            echo "::error::仅接受来自 dev 的合并请求"
+            exit 1
+          fi
