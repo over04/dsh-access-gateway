@@ -1,5 +1,19 @@
 # 兼容性报告
 
+## 0.1.0-dev.11
+
+| 运行方式 | DSH 版本 | 结果 |
+| :--- | :--- | :--- |
+| Desktop · Windows | 0.2.2-rc.5 | 通过 |
+| Desktop · macOS | 0.2.2-rc.5 | 通过 |
+| Web · Windows | 0.2.2-rc.5、0.2.3-alpha.3 | 通过 |
+| Web · macOS | 0.2.2-rc.5、0.2.3-alpha.3 | 通过 |
+| Web · Linux | 0.2.2-rc.5、0.2.3-alpha.3 | 通过 |
+
+[Desktop 验证](https://github.com/over04/dsh-access-gateway/actions/runs/47095481764) · [Web 验证](https://github.com/over04/dsh-access-gateway/actions/runs/47095481657)
+
+Web 验证配对后载入原生页面、配置读写、二次确认与重启恢复。Desktop 验证官方应用及已配对入口的设置读取、确认票据和重启连通。文件、终端和真机网页推送不在本次报告范围内。
+
 ## 0.1.0-dev.8
 
 | 运行方式 | DSH 版本 | 结果 |
