@@ -1,0 +1,38 @@
+{
+  "name": "dsh-universal-restart",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "DSH 跨平台重启",
+  "license": "MIT",
+  "exports": {
+    ".": "./lib/host/index.js",
+    "./client": "./lib/client/index.js"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "docs/icon.svg"
+  ],
+  "engines": {
+    "node": ">=24",
+    "dsh": ">=0.2.2-rc.5 <0.3.0-0"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "test": "npm run build && node --test tests/*.test.ts",
+    "test:web": "npm run build && node --test tests/dsh-web.e2e.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.13.3",
+    "playwright": "1.65.2",
+    "typescript": "5.9.3"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web"
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
