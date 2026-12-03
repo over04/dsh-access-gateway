@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "releases": [
+    {
+      "version": "0.1.0-dev.1",
+      "source": "e873849f210ff6052a5bbb6fddd88a05fcf584f9",
+      "commit": "c8d3bd96d982417f71a2f2b44255e33e14d67d28"
+    }
+  ]
+}
