@@ -32,11 +32,12 @@ async function freePort() {
   await new Promise<void>(resolve => probe.close(() => resolve()))
   return address.port
 }
-test('address rules preserve optional port and reject disguised hostnames', () => {
+test('address rules compare only normalized hostnames and reject disguised hostnames', () => {
   const config = parsePreferences({sharing:true,port:3443,allowedHosts:['EXAMPLE.test','192.0.2.1:4443','[2001:db8::1]:5443']})
   assert.ok(permitsHost('example.test:5555',config))
   assert.ok(permitsHost('192.0.2.1:4443',config))
-  assert.ok(!permitsHost('192.0.2.1:8443',config))
+  assert.ok(permitsHost('192.0.2.1:8443',config))
+  assert.deepEqual(config.allowedHosts, ['example.test', '192.0.2.1', '[2001:db8::1]'])
   assert.ok(permitsHost('[2001:db8:0:0::1]:5443',config))
   assert.ok(!permitsHost('notexample.test',config))
 })
@@ -90,7 +91,8 @@ test('an independent HTTP listener requires pairing even on localhost and closes
     assert.match(remote.headers['set-cookie']?.[0] ?? '',/Secure/)
     const remoteCookie=remote.headers['set-cookie']![0]!.split(';')[0]!
     assert.equal((await rawCall(page+'state',{Host:'pair.example.test',Cookie:remoteCookie})).status,200)
-    assert.equal((await rawCall(page+'state',{Host:'pair.example.test:444',Cookie:remoteCookie})).status,403)
+    assert.equal((await rawCall(page+'state',{Host:'pair.example.test:444',Cookie:remoteCookie})).status,401)
+    assert.equal((await rawCall(page+'state',{Host:'other.example.test',Cookie:remoteCookie})).status,403)
     assert.equal((await fetch(page+'state',{headers:{Cookie:remoteCookie}})).status,401)
     const exit=new Promise(resolve=>server!.once('exit',resolve))
     owner.kill('SIGKILL')

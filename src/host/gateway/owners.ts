@@ -73,7 +73,7 @@ export function installOwnerSettings(
             throw new UnusableSettings('invalid-share-address')
           }
           const entry = createEntry(payload.address, preferences.port)
-          if (entry.protocol !== 'http:' && !permitsHost(entry.host, preferences, 443)) throw new UnusableSettings('invalid-share-address')
+          if (entry.protocol !== 'http:' && !permitsHost(entry.host, preferences)) throw new UnusableSettings('invalid-share-address')
           const invitation = await devices.issue(entry.origin)
           entry.pathname = entry.pathname.replace(/\/$/, '') + mobilePrefix
           entry.hash = new URLSearchParams({ invite: invitation.invitation }).toString()

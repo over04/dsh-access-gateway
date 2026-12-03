@@ -48,7 +48,7 @@ export function mobileHandler(directory: string, relay: MobileRelay) {
     const directLocal = (name === 'localhost' || name === '127.0.0.1') &&
       ['127.0.0.1', '::ffff:127.0.0.1', '::1'].includes(req.socket.remoteAddress ?? '') &&
       !Object.keys(req.headers).some(k => k === 'forwarded' || k === 'via' || k === 'x-real-ip' || k.startsWith('x-forwarded-'))
-    if (!preferences.sharing || !directLocal && !permitsHost(req.headers.host, preferences, 443) || req.headers['sec-fetch-site'] === 'cross-site') {
+    if (!preferences.sharing || !directLocal && !permitsHost(req.headers.host, preferences) || req.headers['sec-fetch-site'] === 'cross-site') {
       json(res, 403, { error: 'address-not-allowed' }); return
     }
     if (req.method === 'GET') {

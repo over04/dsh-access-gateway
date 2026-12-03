@@ -7,7 +7,7 @@ import { SettingsConflict, SettingsStore, canonicalAuthority, canonicalHost, par
 import { DeviceBindings } from '../lib/host/gateway/bindings.js'
 
 const good = { sharing: true, port: 3443, allowedHosts: ['dsh.example.net', '192.168.1.5', '[::1]'] }
-test('allowlist uses exact browser authorities, rejecting wildcard, CIDR and URL forms', () => {
+test('allowlist uses exact browser hostnames, rejecting wildcard, CIDR and URL forms', () => {
   const cfg = parsePreferences(good)
   assert.equal(permitsHost('DSH.Example.Net:443', cfg), true)
   assert.equal(permitsHost('[0:0:0:0:0:0:0:1]:3443', cfg), true)

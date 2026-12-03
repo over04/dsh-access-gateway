@@ -46,8 +46,8 @@ function parseAddresses(raw: unknown): string[] {
   for (const value of raw) {
     if (typeof value !== 'string') throw new UnusableSettings('invalid-host')
     const input = value.trim()
-    const host = canonicalHost(input)
-    const addr = host ? (isIP(host) === 6 ? '[' + host + ']' : host) : canonicalAuthority(input)?.authority
+    const host = canonicalHost(input) ?? canonicalAuthority(input)?.hostname
+    const addr = host && (isIP(host) === 6 ? '[' + host + ']' : host)
     if (!addr) throw new UnusableSettings('invalid-host')
     allowed.add(addr)
   }
@@ -63,17 +63,10 @@ export function parsePreferences(value: unknown): GatewayPreferences {
   return { sharing: data.sharing, port: data.port, allowedHosts: parseAddresses(data.allowedHosts) }
 }
 
-export function permitsHost(rawAuthority: string | undefined, prefs: GatewayPreferences, defaultPort?: number): boolean {
+export function permitsHost(rawAuthority: string | undefined, prefs: GatewayPreferences): boolean {
   if (!rawAuthority || !prefs.sharing) return false
   const target = canonicalAuthority(rawAuthority)
-  if (!target) return false
-  const address = isIP(target.hostname) === 6 ? '[' + target.hostname + ']' : target.hostname
-  return prefs.allowedHosts.some(rule => {
-    const allowed = canonicalAuthority(rule)
-    return allowed?.hostname === target.hostname && (allowed.authority === address ||
-      allowed.authority === target.authority ||
-      target.authority === address && defaultPort !== undefined && allowed.authority === address + ':' + defaultPort)
-  })
+  return !!target && prefs.allowedHosts.some(rule => canonicalHost(rule) === target.hostname)
 }
 
 export class SettingsStore {
