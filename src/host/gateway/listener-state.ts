@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-export interface ListenerBackend { port: number; token: string; generation: string; pid: number }
+export interface ListenerBackend { port: number; token: string; generation: string; pid: number; loginPath?: string }
 export interface ListenerState { pid: number; instance: string; binding: string; timestamp: number }
 export interface ListenerTransition { phase: 'restarting' | 'failed'; timestamp: number; lines: { text: string }[] }
 export const backendFile = 'sharing-backend.json'

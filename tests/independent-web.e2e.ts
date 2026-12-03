@@ -33,7 +33,7 @@ test('stock Web stays on its original HTTP listener; explicit sharing uses a sec
   }
   try {
     const spec=process.env.DSH_PLUGIN_SPEC ?? 'file:'+process.cwd()
-    const install=spawn(process.execPath,[cli,'plugin','--profile','web','add',spec,'--store-dir',join(root,'store')],{ cwd:root,env,stdio:'inherit' })
+    const install=spawn(process.execPath,[cli,'plugin','--profile','web','add',spec,'--store-dir',process.env.DSH_PNPM_STORE ?? join(root,'store')],{ cwd:root,env,stdio:'inherit' })
     assert.equal(await new Promise(resolve=>install.once('exit',resolve)),0)
     const native=await port(), shared=await port()
     const origin='http://127.0.0.1:'+native, sharedOrigin='http://127.0.0.1:'+shared
@@ -66,12 +66,47 @@ test('stock Web stays on its original HTTP listener; explicit sharing uses a sec
     const pair=await code.json()
     assert.match(pair.code, /^[A-Za-z0-9_-]{43}$/)
     assert.equal(pair.url, undefined)
-    const state=sharedOrigin+'/dsh-gateway/state'
+    const state=sharedOrigin+'/'
     assert.equal((await fetch(state)).status,401)
     const redeem=await fetch(sharedOrigin+'/dsh-gateway/pair',{method:'POST',headers:{Origin:sharedOrigin,'X-DSH-Gateway-Intent':'1','Content-Type':'application/json'},body:JSON.stringify({invitation:pair.code,name:'Fixture'})})
     assert.equal(redeem.status,200)
     const device=redeem.headers.getSetCookie()[0]!.split(';')[0]!
-    assert.equal((await fetch(state,{headers:{Cookie:device}})).status,200)
+    const nativePage=await fetch(state,{headers:{Cookie:device}})
+    assert.equal(nativePage.status,200,await nativePage.clone().text())
+    const nativeHtml=await nativePage.text()
+    assert.match(nativeHtml,/<script/i)
+    assert.doesNotMatch(nativeHtml,/id="pair"|id="send"/)
+    assert.deepEqual(nativePage.headers.getSetCookie(),[],'never forward the native DSH auth cookie')
+    if (process.env.DSH_VERIFY_GATEWAY_UI === '1') {
+      const {webkit} = await import('playwright')
+      const b = await webkit.launch()
+      try {
+        const context=await b.newContext({locale:'en-US'})
+        const [name,value]=device.split('=')
+        await context.addCookies([{name,value,url:sharedOrigin}])
+        const ui = await context.newPage()
+        ui.on('pageerror',e=>console.log('browser error',e.message))
+        ui.on('response',r=>{if(r.status()>=400)console.log('browser',r.status(),new URL(r.url()).pathname)})
+        ui.on('console',m=>{if(m.type()==='error'||m.type()==='warning')console.log('browser log',m.text().slice(0,280))})
+        await ui.goto(sharedOrigin)
+        const notice=ui.getByRole('button',{name:/^(Continue|继续)$/})
+        await notice.first().click({timeout:6000}).catch(()=>{})
+        const chooser=ui.getByRole('button',{name:/^(Choose workspace|选择工作区)$/}).first()
+        const editor=ui.locator('[data-composer-input][contenteditable="true"]').first()
+        await Promise.race([chooser.waitFor({timeout:12000}),editor.waitFor({timeout:12000})])
+        assert.equal(await ui.locator('#pair, #send, #choose-session').count(),0)
+        if(await chooser.isVisible()){
+          await chooser.click()
+          await ui.getByRole('button',{name:/^(Open|打开)$/}).first().click({timeout:10000})
+        }
+        await editor.waitFor({timeout:10000})
+        console.log('Native composer rendered via the paired gateway')
+        await editor.fill('Native gateway UI fixture')
+        await editor.press('Enter')
+        await ui.locator('[data-conversation-scroll]').getByText('Native gateway UI fixture',{exact:true}).waitFor({timeout:10000})
+        console.log('Message sent using the native DSH composer via the paired gateway')
+      } finally { await b.close() }
+    }
     assert.equal((await get()).status,200)
     const restartPath = origin+'/api/dsh-access-gateway'
     const before = await fetch(restartPath,{headers:{Cookie}}).then(r=>r.json())
@@ -80,7 +115,7 @@ test('stock Web stays on its original HTTP listener; explicit sharing uses a sec
     let restarted = false
     for(let i=0;i<90&&!restarted;i++) {
       const next = await fetch(restartPath,{headers:{Cookie},signal:AbortSignal.timeout(500)}).then(r=>r.ok?r.json():null).catch(()=>null)
-      const paired = await fetch(state,{headers:{Cookie:device},signal:AbortSignal.timeout(500)}).then(async r=>r.ok && (await r.json()).phase==='ready').catch(()=>false)
+      const paired = await fetch(state,{headers:{Cookie:device},signal:AbortSignal.timeout(500)}).then(r=>r.ok).catch(()=>false)
       restarted = Boolean(next?.instance && next.instance !== before.instance && paired)
       if(!restarted) await sleep(180)
     }

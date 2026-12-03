@@ -16,12 +16,21 @@ export function makeListenerOwner(directory: string, desktop: boolean, lookup: (
   const store = new SettingsStore(join(directory, 'sharing.json'))
   let work: Promise<void> = Promise.resolve()
   let disposed = false
+  let host: { webServer?: unknown; get?(name: string): unknown; emit?(...args: unknown[]): void } | undefined
   async function refresh(prefs: GatewayPreferences) {
     if (disposed || !prefs.sharing) return
     const backendPort = port()
     const target = desktop ? lookup() : null
     if ((desktop && !target) || !backendPort) throw new UnusableSettings('dsh-host-unavailable')
-    await storeListener(directory, backendFile, { port: backendPort, token, generation, pid: process.pid })
+    const upstream = `http://127.0.0.1:${backendPort}`
+    const entries: { url?: string }[] = []
+    const connection = host?.get?.('connection') as { authenticatedUrl?(base: string): string } | undefined
+    if (connection?.authenticatedUrl) entries.push({url:connection.authenticatedUrl(upstream)})
+    else host?.emit?.(host.webServer, 'webserver/entry-url', upstream, entries)
+    const launch = entries.map(entry => URL.parse(entry.url ?? '')).find(url =>
+      url?.origin === upstream && url.pathname === '/' && !!url.searchParams.get('token'))
+    const loginPath = launch ? '/?' + new URLSearchParams({token:launch.searchParams.get('token')!}).toString() : undefined
+    await storeListener(directory, backendFile, { port: backendPort, token, generation, pid: process.pid, loginPath })
     await rm(join(directory, transitionFile), { force: true })
     const desired = binding(prefs)
     const live = await readListener<ListenerState>(directory, listenerFile)
@@ -53,7 +62,8 @@ export function makeListenerOwner(directory: string, desktop: boolean, lookup: (
   return {
     token: () => token,
     apply,
-    startup(ctx: { get?(name: string): unknown }) {
+    startup(ctx: NonNullable<typeof host>) {
+      host = ctx
       const begin = setImmediate(() => {
         const loader = data(ctx.get?.('loader'))
         void (async () => {

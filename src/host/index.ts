@@ -2,7 +2,6 @@ import { join, isAbsolute } from 'node:path'
 import { data } from './web/protocol.js'
 import { installPushObserver } from './gateway/push.js'
 import { makeListenerOwner } from './gateway/listener-owner.js'
-import { installSessionRelay } from './gateway/session-relay.js'
 import { installOwnerSettings } from './gateway/owners.js'
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -57,7 +56,6 @@ export function apply(ctx: HostContext): void {
     req => desktopSurface
       ? desktopTransport(req) && req.headers['x-dsh-restart-confirm'] === '1'
       : sameOriginPost(req), listener?.apply)
-  if (listener) installSessionRelay(ctx, listener.token)
   const tickets = new Map<string, number>()
   const restartPath = '/api/dsh-access-gateway'
   ctx.effect(() => ctx.webServer.register({

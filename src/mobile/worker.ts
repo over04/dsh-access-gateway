@@ -5,7 +5,7 @@ const scope = globalThis as unknown as {
   addEventListener(name: string, listener: (event: { waitUntil(promise: Promise<unknown>): void; notification?: Notification }) => void): void
 }
 scope.addEventListener('push', event => {
-  event.waitUntil(scope.registration.showNotification('DSH', { body: '绑定的会话有更新。', tag: 'dsh-session' }))
+  event.waitUntil(scope.registration.showNotification('DSH', { body: 'DSH 任务已完成。', tag: 'dsh-session' }))
 })
 scope.addEventListener('notificationclick', event => {
   event.notification?.close()

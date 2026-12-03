@@ -1,3 +1,4 @@
+import { installGatewayManifest, isPairedGateway, notificationEnabled, supportsNotification, toggleGatewayNotifications } from './paired-settings.js'
 import { gatewayPackage, gatewayTitle, ownerSettingsPath, type GatewaySettings, type GatewayPreferences } from '../../shared/gateway-config.js'
 
 type ReactNode = unknown
@@ -56,8 +57,12 @@ export function registerGatewaySettings(ctx: GatewayClientContext, runtimeRequir
     const field = (headingText: string, content: ReactNode, key?: string) =>
       h('section', { key, style: stack }, h('h4', { style: heading }, headingText), content)
 
+    scope.effect(installGatewayManifest, 'DSH gateway manifest')
+
     const Settings: Component<{ view: 'summary' | 'page' }> = ({ view }) => {
       const [settings, setSettings] = react.useState<GatewaySettings | null>(null)
+      const [pairedGateway, setPairedGateway] = react.useState(false)
+      const [notifications, setNotifications] = react.useState(false)
       const portId = react.useId()
       const [savedPreferences, setSavedPreferences] = react.useState<GatewayPreferences | null>(null)
       const [failed, setFailed] = react.useState(false)
@@ -100,8 +105,17 @@ export function registerGatewaySettings(ctx: GatewayClientContext, runtimeRequir
       react.useEffect(() => {
         if (view !== 'page') return
         const controller = new AbortController()
-        void fetch(ownerSettingsUrl(), { cache: 'no-store', signal: controller.signal })
+        void isPairedGateway().catch(() => false).then(async paired => {
+          if(controller.signal.aborted)return null
+          if(paired){
+            setPairedGateway(true)
+            await notificationEnabled().then(value=>{if(!controller.signal.aborted)setNotifications(value)}).catch(()=>{})
+            return null
+          }
+          return fetch(ownerSettingsUrl(), { cache: 'no-store', signal: controller.signal })
+        })
           .then(async r => {
+            if (!r) return
             if (!r.ok) throw new Error(String(r.status))
             const value: GatewaySettings = await r.json()
             setSettings(value)
@@ -111,6 +125,17 @@ export function registerGatewaySettings(ctx: GatewayClientContext, runtimeRequir
         return () => controller.abort()
       }, [view])
       if (view === 'summary') return h('span', null, label('共享 DSH 网页并管理访问范围。', 'Share your DSH web entry and manage access.'))
+      if (pairedGateway) return h('div', {'data-dsh-access-gateway-settings':'',style:stack},
+        field(label('任务完成通知','Task completion notifications'), h('div',{style:row},
+          supportsNotification() ? smallButton({
+            variant:'outline',disabled:pending,onClick:()=>{
+              setPending(true); setFeedback('')
+              void toggleGatewayNotifications(notifications).then(()=>setNotifications(!notifications))
+                .catch(()=>setFeedback(label('未能更改通知设置。','Could not update notifications.'))).finally(()=>setPending(false))
+            },
+          },notifications?label('关闭通知','Disable notifications'):label('开启通知','Enable notifications'))
+          : h('p',{style:subtle},label('此访问方式不支持网页通知。','Web notifications are unavailable here.')))),
+        feedback ? h('p',{role:'status'},feedback) : null)
       const save = () => {
         if (!settings || pending) return
         setPending(true)

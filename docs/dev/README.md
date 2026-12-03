@@ -3,7 +3,8 @@
 [访问网关](gateway.md) · [共享设置](web-operation.md) · [兼容性报告](compatibility.md)
 
 - `src/client/`：共享设置与手动重启。
-- `src/host/gateway/`：独立监听、设备配对、会话和通知。
+- `src/host/gateway/`：独立监听、设备配对与通知。
+- `src/host/web/native-proxy.ts`：在服务端鉴权后代理原生 DSH HTTP 和 WebSocket。
 - `src/host/relaunch.ts`、`src/host/desktop-relaunch.ts`：手动重启。
 - `npm ci && npm test`：编译并执行本地测试。
 

@@ -243,22 +243,12 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
       assert.equal(pair.status, 200, await pair.clone().text())
       device = pair.headers.getSetCookie()[0]?.split(';')[0]
       assert.ok(device)
-      const pendingDevice = await fetch(mobileOrigin + '/dsh-gateway/state')
+      const pendingDevice = await fetch(mobileOrigin + '/')
       assert.equal(pendingDevice.status, 401)
-      const offered = await fetch(mobileOrigin + '/dsh-gateway/sessions', { headers: { Cookie: device } })
-      assert.equal(offered.status, 200)
-      const selected = (await offered.json()).sessions?.[0]
-      assert.ok(selected?.id)
-      const bound = await fetch(mobileOrigin + '/dsh-gateway/session', { method: 'POST', headers: {
-        'Content-Type': 'application/json', Origin: mobileOrigin, 'X-DSH-Gateway-Intent': '1', Cookie: device,
-      }, body: JSON.stringify({ id: selected.id }) })
-      assert.equal(bound.status, 200)
-      const prompt = { id: 'native-desktop-gateway-message', text: 'Official Desktop gateway phone message' }
-      const send = await fetch(mobileOrigin + '/dsh-gateway/message', { method: 'POST', headers: {
-        'Content-Type': 'application/json', Origin: mobileOrigin, 'X-DSH-Gateway-Intent': '1', Cookie: device,
-      }, body: JSON.stringify(prompt) })
-      assert.equal(send.status, 200, await send.clone().text())
-      await first.page.locator('[data-conversation-scroll]').getByText(prompt.text, { exact: true }).waitFor({ timeout: 15_000 })
+      const native = await fetch(mobileOrigin + '/', {headers:{Cookie:device}})
+      assert.equal(native.status,200)
+      assert.match(await native.text(), /<script/i)
+      assert.deepEqual(native.headers.getSetCookie(),[])
     }
     const readDebugFlag = (pid: number) => {
       const command = processes().find(row => row.pid === pid)?.command ?? ''
@@ -303,9 +293,8 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
       'Windows app must not exit through its normal graceful code 0 path')
     assert.equal(restartPosts, 1, 'Only the confirmed action submitted a restart request')
     if (mobileOrigin && device) {
-      const shared = await fetch(mobileOrigin + '/dsh-gateway/state', { headers: { Cookie: device } })
-      assert.equal(shared.status, 200)
-      assert.ok((await shared.json()).session?.id, 'The phone retains its paired session while the Desktop Host changes')
+      const context = await fetch(mobileOrigin + '/dsh-gateway/context', { headers: { Cookie: device } })
+      assert.equal(context.status, 200)
     }
     console.log('Native Desktop replacement processes', { original, relaunched: newPair, oldAppExit: ended,
       debugPort: readDebugFlag(newPair.app) })
@@ -341,8 +330,8 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
     }
     if (mobileOrigin && device) {
       await waitFor('phone reconnects to the relaunched Desktop', async () => {
-        const state = await fetch(mobileOrigin + '/dsh-gateway/state', { headers: { Cookie: device! } })
-        return (await state.json()).phase === 'ready' ? true : undefined
+        const state = await fetch(mobileOrigin + '/', { headers: { Cookie: device! } })
+        return state.ok ? true : undefined
       })
       const current = await gatewayAdmin(next.page)
       const disabled = await gatewayAdmin(next.page, { revision: current.data.revision, preferences: { ...current.data.preferences, sharing: false } })
