@@ -39,9 +39,14 @@ test('installed Web plugin cancels without effects and restarts the actual DSH p
   const cli = resolve(process.env.DSH_CLI ?? '../dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js')
   const packageRoot = fileURLToPath(new URL('..', import.meta.url))
   const runner = join(work, 'launch.mjs')
-  const env = { ...process.env, HOME: work, USERPROFILE: work, DSH_HOME: home, PNPM_HOME: join(work, 'pnpm'),
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: work, USERPROFILE: work, DSH_HOME: home, PNPM_HOME: join(work, 'pnpm'),
     XDG_CACHE_HOME: join(work, 'cache'), DEEPSEEK_API_KEY: 'sk-restart-local-test', DEEPSEEK_BASE_URL: 'http://127.0.0.1:1',
     DSH_RESTART_TEST_PID: pidFile, DSH_RESTART_TEST_CLI: cli }
+  // The test launches DSH directly. Do not inherit service-manager markers
+  // from the Actions runner service, which does not supervise this DSH child.
+  for (const key of ['INVOCATION_ID', 'JOURNAL_STREAM', 'LAUNCH_JOBKEY_LABEL', 'PM2_HOME',
+    'WINSW_EXECUTABLE', 'NSSM_SERVICE_NAME', 'DOTNET_RUNNING_IN_CONTAINER', 'container',
+    'DSH_UNIVERSAL_RESTART_MODE']) delete env[key]
   const origin = 'http://127.0.0.1:' + await freePort()
   const output: string[] = []
   let original: ChildProcess | undefined
