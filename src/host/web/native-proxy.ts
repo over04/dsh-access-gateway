@@ -1,6 +1,7 @@
 import { request, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { ListenerBackend } from '../gateway/listener-state.js'
+import { gatewayDelegationHeader, isGatewayManagement } from '../gateway/management-transport.js'
 
 const hopByHop = new Set(['connection','keep-alive','proxy-authenticate','proxy-authorization','te','trailer','transfer-encoding','upgrade'])
 const management = /^\/api\/dsh-access-gateway(?:[/?]|$)/
@@ -13,7 +14,8 @@ export function nativePath(raw: string): string | undefined {
     if (decoded.startsWith('//') || /[\\\u0000-\u001f\u007f]/.test(decoded)) return
     path = new URL(decoded, url).pathname
   } catch { return }
-  if (management.test(path) || ((path === '/' || path === '/connect') && url.searchParams.has('token'))) return
+  if ((management.test(path) && !isGatewayManagement(url.pathname)) ||
+      ((path === '/' || path === '/connect') && url.searchParams.has('token'))) return
   return url.pathname + url.search
 }
 
@@ -45,7 +47,7 @@ export function makeNativeProxy() {
     try { return await result } finally { if (exchange?.result===result) exchange=undefined }
   }
 
-  function upstreamHeaders(req: IncomingMessage, backend: ListenerBackend, cookie: string, ws: boolean): IncomingHttpHeaders {
+  function upstreamHeaders(req: IncomingMessage, backend: ListenerBackend, cookie: string, ws: boolean, path: string): IncomingHttpHeaders {
     const headers: IncomingHttpHeaders = {}
     for (const [key,value] of Object.entries(req.headers)) {
       if (hopByHop.has(key) || key === 'host' || key === 'cookie' || key === 'origin' || key === 'referer' ||
@@ -56,6 +58,12 @@ export function makeNativeProxy() {
     headers.host = '127.0.0.1:' + backend.port
     headers.cookie = cookie
     if (req.headers.origin || ws) headers.origin = 'http://' + headers.host
+    if (!ws && isGatewayManagement(path.split('?')[0]!)) {
+      headers[gatewayDelegationHeader] = backend.token
+      for (const key of ['x-dsh-restart-confirm','x-dsh-restart-intent','x-dsh-restart-ticket']) {
+        if (req.headers[key] !== undefined) headers[key] = req.headers[key]
+      }
+    }
     if (ws) { headers.connection='Upgrade'; headers.upgrade='websocket' }
     return headers
   }
@@ -64,7 +72,7 @@ export function makeNativeProxy() {
     async http(req: IncomingMessage, res: ServerResponse, backend: ListenerBackend, path: string): Promise<void> {
       const cookie = await upstreamCookie(backend)
       const up = request({host:'127.0.0.1',port:backend.port,method:req.method,path,
-        headers:upstreamHeaders(req,backend,cookie,false)}, reply => {
+        headers:upstreamHeaders(req,backend,cookie,false,path)}, reply => {
         const headers: IncomingHttpHeaders = {}
         for (const [key,value] of Object.entries(reply.headers)) {
           if (!hopByHop.has(key) && key !== 'set-cookie' && !key.startsWith('access-control-')) headers[key]=value
@@ -86,7 +94,7 @@ export function makeNativeProxy() {
     async websocket(req: IncomingMessage, socket: Duplex, head: Buffer, backend: ListenerBackend, path: string): Promise<void> {
       const cookie = await upstreamCookie(backend)
       if (socket.destroyed) return
-      const up = request({host:'127.0.0.1',port:backend.port,path,headers:upstreamHeaders(req,backend,cookie,true),agent:false})
+      const up = request({host:'127.0.0.1',port:backend.port,path,headers:upstreamHeaders(req,backend,cookie,true,path),agent:false})
       up.once('upgrade',(res,peer,initial)=>{
         if (socket.destroyed) {peer.destroy();return}
         socket.write('HTTP/1.1 101 Switching Protocols\r\n'+res.rawHeaders.flatMap((_,i)=>

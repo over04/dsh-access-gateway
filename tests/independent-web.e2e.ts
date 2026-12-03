@@ -68,6 +68,8 @@ test('stock Web stays on its original HTTP listener; explicit sharing uses a sec
     assert.equal(pair.url, undefined)
     const state=sharedOrigin+'/'
     assert.equal((await fetch(state)).status,401)
+    assert.equal((await fetch(sharedOrigin+'/dsh-gateway/manifest.webmanifest')).status,401)
+    assert.equal((await fetch(sharedOrigin+'/dsh-gateway/app.js')).status,200,'pairing page script is public')
     const redeem=await fetch(sharedOrigin+'/dsh-gateway/pair',{method:'POST',headers:{Origin:sharedOrigin,'X-DSH-Gateway-Intent':'1','Content-Type':'application/json'},body:JSON.stringify({invitation:pair.code,name:'Fixture'})})
     assert.equal(redeem.status,200)
     const device=redeem.headers.getSetCookie()[0]!.split(';')[0]!
@@ -109,8 +111,21 @@ test('stock Web stays on its original HTTP listener; explicit sharing uses a sec
     }
     assert.equal((await get()).status,200)
     const restartPath = origin+'/api/dsh-access-gateway'
+    const sharedRestartPath = sharedOrigin+'/api/dsh-access-gateway'
+    const sharedSettings = sharedRestartPath+'/settings'
+    const pairedHeaders = {Cookie:device,Origin:sharedOrigin,'Sec-Fetch-Site':'same-origin'}
+    assert.equal((await fetch(sharedSettings)).status,401)
+    const pairedSettings = await fetch(sharedSettings,{headers:pairedHeaders})
+    assert.equal(pairedSettings.status,200)
+    const sharedPrefs = await pairedSettings.json()
+    assert.equal((await fetch(sharedSettings,{method:'POST',headers:{...pairedHeaders,'Content-Type':'application/json','X-DSH-Restart-Confirm':'1'},
+      body:JSON.stringify({revision:sharedPrefs.revision,preferences:sharedPrefs.preferences})})).status,200)
     const before = await fetch(restartPath,{headers:{Cookie}}).then(r=>r.json())
-    const restart = await fetch(restartPath,{method:'POST',headers:{Cookie,Origin:origin,'Sec-Fetch-Site':'same-origin','X-DSH-Restart-Confirm':'1'}})
+    const delegated = await fetch(sharedRestartPath,{headers:pairedHeaders})
+    assert.equal(delegated.status,200)
+    assert.equal((await delegated.json()).supported,true)
+    assert.equal((await fetch(sharedRestartPath,{method:'POST',headers:pairedHeaders})).status,403)
+    const restart = await fetch(sharedRestartPath,{method:'POST',headers:{...pairedHeaders,'X-DSH-Restart-Confirm':'1'}})
     assert.equal(restart.status,202,await restart.clone().text())
     let restarted = false
     for(let i=0;i<90&&!restarted;i++) {

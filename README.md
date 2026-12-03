@@ -17,7 +17,7 @@
 | **网页共享** | 在「插件 → DSH 访问网关」开启共享，设置独立监听端口和允许访问的域名或 IP。只开放列表内的主机。 |
 | **设备配对** | 在设置页统一生成配对码。打开任一允许的共享地址，配对成功后进入原生 DSH 界面。已配对设备可单独撤销。 |
 | **会话与通知** | 会话、工具和消息均使用 DSH 原生界面。可将网页添加到主屏幕，也可在插件设置中开启任务完成通知。 |
-| **重启** | 在 DSH 左下角点击「更多 → 重启」，弹窗二次确认后重启当前 Web 进程或 Desktop 应用。<br><a href="docs/screenshots/web-restart.webp"><img src="docs/screenshots/web-restart.webp" alt="DSH Web 的重启菜单和确认弹窗" width="360"></a> |
+| **重启** | 在原生页或已配对的共享页左下角点击「更多 → 重启」，弹窗二次确认后重启当前 Web 进程或 Desktop 应用。<br><a href="docs/screenshots/web-restart.webp"><img src="docs/screenshots/web-restart.webp" alt="DSH Web 的重启菜单和确认弹窗" width="360"></a> |
 
 ## Git 安装
 

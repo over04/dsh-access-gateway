@@ -249,6 +249,16 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
       assert.equal(native.status,200)
       assert.match(await native.text(), /<script/i)
       assert.deepEqual(native.headers.getSetCookie(),[])
+      const sharedEndpoint=mobileOrigin+'/api/dsh-access-gateway'
+      const sharedHeaders={Cookie:device,Origin:mobileOrigin,'Sec-Fetch-Site':'same-origin'}
+      assert.equal((await fetch(sharedEndpoint+'/settings',{headers:sharedHeaders})).status,200)
+      const restartCapability=await fetch(sharedEndpoint,{headers:{...sharedHeaders,'X-DSH-Restart-Intent':'1'}})
+      assert.equal(restartCapability.status,200)
+      const remoteCapability=await restartCapability.json()
+      assert.equal(remoteCapability.desktop,true)
+      assert.equal(remoteCapability.supported,true)
+      assert.equal(typeof remoteCapability.ticket,'string')
+      assert.equal((await fetch(sharedEndpoint,{method:'POST',headers:sharedHeaders})).status,403)
     }
     const readDebugFlag = (pid: number) => {
       const command = processes().find(row => row.pid === pid)?.command ?? ''

@@ -26,17 +26,17 @@ async function serve(directory: string) {
     const raw = req.url ?? '/'
     if (bridge.match(raw)) { await bridge.handle(req,res); return }
     if (!await bridge.allowed(req)) { res.writeHead(403); res.end(); return }
-    if (req.method === 'GET' && raw === '/manifest.webmanifest') {
-      res.writeHead(307,{Location:mobilePrefix+'manifest.webmanifest','Cache-Control':'no-store'});res.end();return
-    }
-    const path = nativePath(raw)
-    if (!path) {res.writeHead(403);res.end();return}
     if (!await bridge.authorize(req)) {
       if (req.method === 'GET' && (req.headers.accept ?? '').includes('text/html')) {
         res.writeHead(303,{Location:mobilePrefix,'Cache-Control':'no-store'});res.end();return
       }
       res.writeHead(401);res.end();return
     }
+    if (req.method === 'GET' && raw === '/manifest.webmanifest') {
+      res.writeHead(307,{Location:mobilePrefix+'manifest.webmanifest','Cache-Control':'no-store'});res.end();return
+    }
+    const path = nativePath(raw)
+    if (!path) {res.writeHead(403);res.end();return}
     if (req.method !== 'GET' && req.method !== 'HEAD' && !bridge.samePage(req)) {res.writeHead(403);res.end();return}
     const current=backend
     if (!current) {

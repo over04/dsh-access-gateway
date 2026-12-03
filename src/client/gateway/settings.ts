@@ -110,7 +110,6 @@ export function registerGatewaySettings(ctx: GatewayClientContext, runtimeRequir
           if(paired){
             setPairedGateway(true)
             await notificationEnabled().then(value=>{if(!controller.signal.aborted)setNotifications(value)}).catch(()=>{})
-            return null
           }
           return fetch(ownerSettingsUrl(), { cache: 'no-store', signal: controller.signal })
         })
@@ -125,8 +124,7 @@ export function registerGatewaySettings(ctx: GatewayClientContext, runtimeRequir
         return () => controller.abort()
       }, [view])
       if (view === 'summary') return h('span', null, label('共享 DSH 网页并管理访问范围。', 'Share your DSH web entry and manage access.'))
-      if (pairedGateway) return h('div', {'data-dsh-access-gateway-settings':'',style:stack},
-        field(label('任务完成通知','Task completion notifications'), h('div',{style:row},
+      const notificationSettings = pairedGateway ? field(label('任务完成通知','Task completion notifications'), h('div',{style:row},
           supportsNotification() ? smallButton({
             variant:'outline',disabled:pending,onClick:()=>{
               setPending(true); setFeedback('')
@@ -134,8 +132,7 @@ export function registerGatewaySettings(ctx: GatewayClientContext, runtimeRequir
                 .catch(()=>setFeedback(label('未能更改通知设置。','Could not update notifications.'))).finally(()=>setPending(false))
             },
           },notifications?label('关闭通知','Disable notifications'):label('开启通知','Enable notifications'))
-          : h('p',{style:subtle},label('此访问方式不支持网页通知。','Web notifications are unavailable here.')))),
-        feedback ? h('p',{role:'status'},feedback) : null)
+          : h('p',{style:subtle},label('此访问方式不支持网页通知。','Web notifications are unavailable here.')))) : null
       const save = () => {
         if (!settings || pending) return
         setPending(true)
@@ -215,7 +212,7 @@ export function registerGatewaySettings(ctx: GatewayClientContext, runtimeRequir
             h('span', { style: { minWidth: 0, flex: '1 1 120px', overflowWrap: 'anywhere' } },
               device.name + (device.session ? ' · ' + device.session.title : '')),
             smallButton({ variant: 'outline', onClick: () => revoke(device.id) }, label('撤销配对', 'Revoke pairing')))))) : null,
-        status) : null
+        notificationSettings, status) : null
       const saveText = label('保存', 'Save'), savingText = label('正在保存…', 'Saving…')
       return h('div', { 'data-dsh-access-gateway-settings': '' },
         settings && SettingsForm

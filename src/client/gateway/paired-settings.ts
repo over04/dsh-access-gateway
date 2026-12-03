@@ -14,6 +14,7 @@ export function installGatewayManifest(): () => void {
   let disposed=false
   const link=document.createElement('link')
   link.rel='manifest'
+  link.crossOrigin='use-credentials'
   link.href=base+'manifest.webmanifest'
   void isPairedGateway().then(active=>{if(active && !disposed) document.head.append(link)}).catch(()=>{})
   return ()=>{disposed=true;link.remove()}

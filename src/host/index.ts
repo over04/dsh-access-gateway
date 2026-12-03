@@ -7,6 +7,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { canSignal, scheduleGracefulExit, stageWebRestart, webMode } from './relaunch.js'
 import { localAuthority, sameOriginPost, desktopTransport } from './security.js'
+import { fromPairedListener, restartEndpoint } from './gateway/management-transport.js'
 import { looksLikeDesktopHost, ownDesktop } from './desktop-processes.js'
 import { stageDesktopRestart } from './desktop-relaunch.js'
 
@@ -51,13 +52,14 @@ export function apply(ctx: HostContext): void {
   const listener = stored ? makeListenerOwner(stored, desktopSurface, ownDesktop, () => ctx.webServer.port) : undefined
   if (stored) installPushObserver(ctx, stored)
   if (listener) ctx.effect(() => listener.startup(ctx), 'sharing listener startup')
+  const paired = (req: IncomingMessage) => fromPairedListener(req, listener?.token())
   installOwnerSettings(ctx, desktopSurface ? 'desktop' : 'web',
     (req, peer) => ownerAccess(ctx, req, peer, true),
-    req => desktopSurface
-      ? desktopTransport(req) && req.headers['x-dsh-restart-confirm'] === '1'
-      : sameOriginPost(req), listener?.apply)
+    req => paired(req) ? req.headers['x-dsh-restart-confirm'] === '1'
+      : desktopSurface ? desktopTransport(req) && req.headers['x-dsh-restart-confirm'] === '1'
+        : sameOriginPost(req), listener?.apply)
   const tickets = new Map<string, number>()
-  const restartPath = '/api/dsh-access-gateway'
+  const restartPath = restartEndpoint
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact', path: restartPath, auth: 'required',
     async handler(req, res, peer) {
@@ -65,14 +67,15 @@ export function apply(ctx: HostContext): void {
         res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
         res.end(JSON.stringify(data))
       }
-      if (!localAuthority(req)) { answer(403, { error: 'local-only' }); return }
+      const pairedRequest = paired(req)
+      if (!pairedRequest && !localAuthority(req)) { answer(403, { error: 'local-only' }); return }
       if (!ownerAccess(ctx, req, peer, false)) { answer(403, { error: 'authentication' }); return }
       const desktop = ownDesktop()
       const web = webMode(process.env, !looksLikeDesktopHost() && canSignal())
       const supported = desktop !== null || web !== null
       if (req.method === 'GET') {
         let ticket: string | undefined
-        if (desktop && desktopTransport(req) && req.headers['x-dsh-restart-intent'] === '1') {
+        if (desktop && (pairedRequest || desktopTransport(req)) && req.headers['x-dsh-restart-intent'] === '1') {
           const now = Date.now()
           for (const [key, expiry] of tickets) if (expiry <= now) tickets.delete(key)
           if (tickets.size < 32) {
@@ -87,12 +90,14 @@ export function apply(ctx: HostContext): void {
       if (desktop) {
         const ticket = req.headers['x-dsh-restart-ticket']
         const expiry = typeof ticket === 'string' ? tickets.get(ticket) : undefined
-        if (!desktopTransport(req) || req.headers['x-dsh-restart-confirm'] !== '1' ||
+        if ((!pairedRequest && !desktopTransport(req)) || req.headers['x-dsh-restart-confirm'] !== '1' ||
             typeof ticket !== 'string' || expiry === undefined || expiry <= Date.now()) {
           answer(403, { error: 'desktop-confirmation' }); return
         }
         tickets.delete(ticket)
-      } else if (!sameOriginPost(req)) { answer(403, { error: 'origin' }); return }
+      } else if (pairedRequest ? req.headers['x-dsh-restart-confirm'] !== '1' : !sameOriginPost(req)) {
+        answer(403, { error: 'origin' }); return
+      }
       if (!supported) { answer(409, { error: 'unavailable' }); return }
       if (busy) { answer(409, { error: 'busy' }); return }
       busy = true
