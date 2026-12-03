@@ -74,6 +74,8 @@ async function livePage(browser: Browser): Promise<{ page: Page; status: Install
         const response = await fetch(path, { cache: 'no-store', credentials: 'same-origin' })
         return { status: await response.json().catch(() => ({})), http: response.status }
       }, endpoint)
+      // The shell can navigate to the workspace before the Host is ready.
+      if (status.http === 503) throw new Error('Official Desktop Host is not ready (HTTP 503)')
       return { page: p, ...status }
     }
   }, 110_000)
