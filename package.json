@@ -1,6 +1,6 @@
 {
   "name": "dsh-access-gateway",
-  "version": "0.1.0",
+  "version": "0.1.0-dev.10",
   "type": "module",
   "description": "DSH 访问网关",
   "license": "MIT",
