@@ -3,8 +3,8 @@
 | 系统 | 客户端 | DSH 版本 | 结果 |
 | --- | --- | --- | --- |
 | Linux x64 | Web（Chromium） | `0.2.2-rc.5`、`0.2.3-alpha.3` | 本地端到端通过 |
-| Windows x64 | Web | `0.2.2-rc.5`、`0.2.3-alpha.3` | [自动验证](https://github.com/over04/dsh-universal-restart/actions/workflows/compatibility.yml) |
-| macOS | Web | `0.2.2-rc.5`、`0.2.3-alpha.3` | [自动验证](https://github.com/over04/dsh-universal-restart/actions/workflows/compatibility.yml) |
+| Windows x64 | Web | `0.2.2-rc.5`、`0.2.3-alpha.3` | [端到端通过](https://github.com/over04/dsh-universal-restart/actions/runs/47043386074) |
+| macOS | Web | `0.2.2-rc.5`、`0.2.3-alpha.3` | [端到端通过](https://github.com/over04/dsh-universal-restart/actions/runs/47043386074) |
 | Windows x64 | 官方 Desktop | 待确认 | 待安装包验证 |
 | macOS | 官方 Desktop | 待确认 | 待安装包验证 |
 
