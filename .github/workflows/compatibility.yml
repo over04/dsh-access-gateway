@@ -36,10 +36,12 @@ jobs:
       - if: ${{ !inputs.release_gate }}
         run: npm test
       - if: inputs.release_gate
-        run: npm run build && node --test tests/web-takeover.test.ts
+        run: npm run build && node --test tests/web-{takeover,startup}.test.ts
       - run: git diff --exit-code -- lib
       - run: npx playwright install --with-deps chromium
       - name: Install stock DSH
         run: npm install --prefix "$RUNNER_TEMP/dsh-runtime" --no-audit --no-fund "@deepseek-ai/dsh@${{ matrix.dsh }}"
+      - name: Verify hot install and toggle do not restart
+        run: DSH_CLI="$RUNNER_TEMP/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js" node --test tests/dsh-hot-load.e2e.ts
       - name: Verify live restart
         run: DSH_CLI="$RUNNER_TEMP/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js" npm run test:web

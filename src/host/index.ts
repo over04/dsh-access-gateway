@@ -41,7 +41,7 @@ export const inject = ['webServer']
 export function apply(ctx: HostContext): void {
   let busy = false
   const instance = randomUUID()
-  const internal = managedToken()
+  const internal = managedToken(ctx)
   if (internal) ctx.effect(() => announceManaged(ctx), 'managed Web startup')
   else if (!looksLikeDesktopHost()) ctx.effect(() => startTakeover(ctx), 'Web startup takeover')
   let webGrant: { grant: Grant; secure: boolean; created: number } | undefined

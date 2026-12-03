@@ -7,7 +7,7 @@
 
 | 功能 | 说明与实拍 |
 | --- | --- |
-| **Web 重启** | 确认后在原地址查看重启进度与启动日志。刷新后可继续查看，启动完成自动回到原页面。<br><a href="docs/screenshots/web-restart.webp"><img src="docs/screenshots/web-restart.webp" alt="DSH Web 左下角重启菜单与确认弹窗" width="440"></a> |
+| **Web 重启** | 冷启动时接管入口；运行中安装或切换插件不会重启。手动确认后在原地址查看进度与启动日志。刷新后可继续查看，启动完成自动回到原页面。<br><a href="docs/screenshots/web-restart.webp"><img src="docs/screenshots/web-restart.webp" alt="DSH Web 左下角重启菜单与确认弹窗" width="440"></a> |
 | **Desktop 重启** | 确认后直接强制结束当前桌面应用和它的 Host，再启动原应用。 |
 
 ## Git 安装

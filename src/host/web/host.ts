@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { isIP } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { data, internalTokenEnv, type Grant, type Launch } from './protocol.js'
+import { onColdBoot } from './startup.js'
 import { canSignal, scheduleGracefulExit, webMode } from '../relaunch.js'
 
 export interface WebServices {
@@ -10,10 +11,21 @@ export interface WebServices {
   logger: { error(message: string): void }
 }
 
-export function managedToken(): string | undefined {
-  const value = process.env[internalTokenEnv]
+const tokenSlot = Symbol.for('dsh-universal-restart.managed-token')
+export function managedToken(ctx: Pick<WebServices, 'get'>): string | undefined {
+  if (!process.connected) return
+  // Recover the original process token even on a live update from a version
+  // that had deleted process.env without caching it for later plugin mounts.
+  const launch = data(ctx.get?.('launchEnvironment'))
+  const record = typeof launch.getFrom === 'function' ? data(launch.getFrom(internalTokenEnv, ['process'])) : {}
+  const cached: unknown = Reflect.get(process, tokenSlot)
+  const value: unknown = record.value ?? cached ?? process.env[internalTokenEnv]
   delete process.env[internalTokenEnv]
-  return process.connected && /^[a-f0-9]{64}$/.test(value ?? '') ? value : undefined
+  if (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value)) return
+  // Keep the same private channel identity across a plugin remount, without
+  // passing it through environment variables to DSH tasks or terminals.
+  Reflect.defineProperty(process, tokenSlot, { value, configurable: true })
+  return value
 }
 
 export function offerManagedRestart(grant: Grant): Promise<void> {
@@ -79,9 +91,6 @@ function launchPlan(ctx: WebServices): Launch | undefined {
 export function startTakeover(ctx: WebServices): () => void {
   let cancelled = false
   const begin = async () => {
-    const loader = data(ctx.get?.('loader'))
-    if (typeof loader.await !== 'function') return
-    await loader.await.call(loader)
     if (cancelled || process.env.DSH_UNIVERSAL_RESTART_SKIP_TAKEOVER === '1' || !canSignal() || webMode(process.env, true) !== 'foreground') return
     const plan = launchPlan(ctx)
     if (!plan) return
@@ -110,6 +119,8 @@ export function startTakeover(ctx: WebServices): () => void {
       throw error
     }
   }
-  const start = setImmediate(() => { void begin().catch(() => ctx.logger.error('Web restart assistant could not prepare the listener; DSH was left running.')) })
-  return () => { cancelled = true; clearImmediate(start) }
+  const stop = onColdBoot(ctx, () => {
+    void begin().catch(() => ctx.logger.error('Web restart assistant could not prepare the listener; DSH was left running.'))
+  })
+  return () => { cancelled = true; stop() }
 }
