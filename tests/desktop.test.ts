@@ -28,3 +28,8 @@ test('the native bridge cannot be substituted by a browser origin', () => {
   assert.equal(desktopTransport({...local,headers: {...local.headers, origin: 'https://other.example'}} as IncomingMessage), false)
   assert.equal(desktopTransport({...local,headers: {...local.headers, 'sec-fetch-site': 'same-origin'}} as IncomingMessage), false)
 })
+
+test('Windows may quote an entire command-line argument', () => {
+  assert.deepEqual(desktopArgs('"DeepSeek Harness.exe" "--user-data-dir=C:\\Test Data" "--remote-debugging-port=64735"', {}),
+    ['--user-data-dir=C:\\Test Data', '--remote-debugging-port=64735', '--remote-debugging-address=127.0.0.1'])
+})
