@@ -14,7 +14,13 @@
 
 ## Git 安装
 
-插件 ID：`dsh-access-gateway`。发布后，在 DSH「插件 → 发现」中选择「DSH 访问网关」的预览版；从旧重启插件切换时，先禁用或卸载旧插件，再安装访问网关。
+在 DSH「插件 → 发现」选择「DSH 访问网关」的预览版。也可通过 Git 安装：
+
+```text
+git+https://github.com/over04/dsh-access-gateway.git#c8d3bd96d982417f71a2f2b44255e33e14d67d28
+```
+
+从旧重启插件切换时，先禁用或卸载旧插件。
 
 [兼容性报告](docs/dev/compatibility.md) · [开发文档](docs/dev/README.md)
 

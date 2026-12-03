@@ -1,5 +1,17 @@
 # 兼容性报告
 
+## DSH 访问网关
+
+| 运行方式 | DSH 版本 | 验证记录 |
+| --- | --- | --- |
+| Desktop · Windows | 0.2.2-rc.5 | [官方桌面应用](https://github.com/over04/dsh-access-gateway/actions/runs/47067483156/job/144118096776) |
+| Desktop · macOS | 0.2.2-rc.5 | [官方桌面应用](https://github.com/over04/dsh-access-gateway/actions/runs/47067483156/job/144118096387) |
+| Web · Windows | 0.2.2-rc.5、0.2.3-alpha.3 | [RC.5](https://github.com/over04/dsh-access-gateway/actions/runs/47067482491/job/144118093901) · [alpha.3](https://github.com/over04/dsh-access-gateway/actions/runs/47067482491/job/144118093306) |
+| Web · macOS | 0.2.2-rc.5、0.2.3-alpha.3 | [RC.5](https://github.com/over04/dsh-access-gateway/actions/runs/47067482491/job/144118093894) · [alpha.3](https://github.com/over04/dsh-access-gateway/actions/runs/47067482491/job/144118093841) |
+| Web · Linux | 0.2.2-rc.5、0.2.3-alpha.3 | [RC.5](https://github.com/over04/dsh-access-gateway/actions/runs/47067482491/job/144118093717) · [alpha.3](https://github.com/over04/dsh-access-gateway/actions/runs/47067482491/job/144118093796) |
+
+验证范围：设备配对、向绑定会话发送消息、重启后复用同一入口及设备凭证；Web 另验证热安装及开关插件不会触发重启。iPhone 真机添加到主屏幕、后台通知与实际 NPM 部署待测。
+
 ## 冷启动修复（0.1.0-dev.4）
 
 | 运行方式 | DSH 版本 | 当前结果 |
