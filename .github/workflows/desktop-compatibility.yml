@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
+        os: [windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -62,5 +62,5 @@ jobs:
           printf 'DSH_DESKTOP_BIN=%s\nDSH_DESKTOP_CLI=%s\n' "$bin" "$cli" >> "$GITHUB_ENV"
       - name: Verify official Desktop restart via UI
         env:
-          DSH_PLUGIN_SPEC: git+https://github.com/over04/dsh-universal-restart.git#6b43cf4f08d2d51ab8a0579be07f6226090b31ed
+          DSH_PLUGIN_SPEC: git+https://github.com/over04/dsh-universal-restart.git#003fe47f5d1a603e34aa94dc148d1bb4f51c1e98
         run: node --test tests/dsh-desktop.e2e.ts

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, execFileSync, spawnSync } from 'node:child_process'
-import { access, mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { access, mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -50,12 +50,36 @@ async function freePort(): Promise<number> {
     })
   })
 }
-async function attach(port: number): Promise<Browser> {
+type DebugConnection = { browser: Browser; port: number; marker?: string }
+async function attach(port: number, userData: string, previous?: string): Promise<DebugConnection> {
   return waitFor('official Desktop Chromium endpoint', async () => {
-    const url = 'http://127.0.0.1:' + port
+    let activePort = port
+    let marker: string | undefined
+    if (port === 0) {
+      const file = await readFile(join(userData, 'DevToolsActivePort'), 'utf8')
+      const [portLine, socketPath] = file.trim().split(/\r?\n/)
+      if (!portLine || !/^\d{1,5}$/.test(portLine) || !socketPath?.startsWith('/devtools/browser/')) return
+      activePort = Number(portLine)
+      if (activePort < 1 || activePort > 65535) return
+      marker = portLine + '/' + socketPath
+      if (marker === previous) return
+    }
+    const url = 'http://127.0.0.1:' + activePort
     if (!(await fetch(url + '/json/version', { signal: AbortSignal.timeout(1_500) })).ok) return
-    return chromium.connectOverCDP(url, { timeout: 2_000 })
+    return { browser: await chromium.connectOverCDP(url, { timeout: 2_000 }), port: activePort,
+      ...(marker === undefined ? {} : { marker }) }
   })
+}
+function windowsListenerDiagnostic(pid: number): { total: number; loopback: number } | undefined {
+  if (process.platform !== 'win32' || !Number.isSafeInteger(pid) || pid <= 1) return
+  try {
+    const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      "$rows=@(Get-NetTCPConnection -OwningProcess " + pid + " -State Listen -ErrorAction SilentlyContinue); " +
+      "[pscustomobject]@{total=$rows.Count;loopback=@($rows | Where-Object LocalAddress -in @('127.0.0.1','::1')).Count} | ConvertTo-Json -Compress"],
+    { encoding: 'utf8', timeout: 4_000 })
+    const result = JSON.parse(out) as { total: number; loopback: number }
+    return result
+  } catch { return undefined }
 }
 type InstalledStatus = { instance?: unknown; supported?: unknown; desktop?: unknown }
 async function livePage(browser: Browser): Promise<{ page: Page; status: InstalledStatus; http: number }> {
@@ -104,7 +128,7 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
   try {
     await mkdir(env.DSH_HOME, { recursive: true })
     await mkdir(userData, { recursive: true })
-    const port = await freePort()
+    const port = process.platform === 'win32' ? 0 : await freePort()
     const launchArgs = ['--remote-debugging-port=' + port, '--remote-debugging-address=127.0.0.1',
       '--user-data-dir=' + userData, '--lang=en-US']
     const bootstrap = spawn(bin, launchArgs, { env, stdio: 'ignore' })
@@ -118,9 +142,9 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
     })
     testPids.add(bootPids.host)
     console.log('Initial Desktop profile', bootPids)
-    const initial = await attach(port)
+    const initial = await attach(port, userData)
     try {
-      const browserSession = await initial.newBrowserCDPSession()
+      const browserSession = await initial.browser.newBrowserCDPSession()
       await Promise.race([browserSession.send('Browser.close').catch(() => {}), sleep(3_000)])
     } catch {}
     try {
@@ -137,6 +161,7 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
     }
     testPids.delete(bootPids.host)
     testPids.delete(bootPids.app)
+    if (port === 0) await rm(join(userData, 'DevToolsActivePort'), { force: true })
     const installArgs = ['plugin', '--profile', 'desktop', 'add', spec]
     if (process.platform === 'win32') {
       assert.ok(!/["&|<>%!^\r\n]/.test(cli + spec), 'Fixture paths must be shell-safe')
@@ -153,7 +178,8 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
     assert.ok(app.pid, 'Official Desktop process launched')
     const appPid = app.pid
     testPids.add(appPid)
-    browser = await attach(port)
+    const originalConnection = await attach(port, userData, initial.marker)
+    browser = originalConnection.browser
     const first = await livePage(browser)
     const original = await waitFor('official Desktop Host PID', async () => hostPids(appPid))
     testPids.add(original.host)
@@ -231,9 +257,16 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
     assert.equal(restartPosts, 1, 'Only the confirmed action submitted a restart request')
     console.log('Native Desktop replacement processes', { original, relaunched: newPair, oldAppExit: ended,
       debugPort: readDebugFlag(newPair.app) })
-    const reopened = await attach(port)
-    browser = reopened
-    const next = await livePage(reopened)
+    const reopened = await attach(port, userData, originalConnection.marker).catch((error: unknown) => {
+      if (process.platform === 'win32') {
+        console.log('Replacement Desktop listening sockets', windowsListenerDiagnostic(newPair.app))
+      }
+      throw error
+    })
+    console.log('Native Desktop DevTools reconnected', { newEndpoint: reopened.port !== originalConnection.port,
+      ephemeral: port === 0 })
+    browser = reopened.browser
+    const next = await livePage(browser)
     assert.equal(next.http, 200)
     assert.equal(next.status.desktop, true)
     assert.equal(typeof next.status.instance, 'string')
