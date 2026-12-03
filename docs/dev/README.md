@@ -8,4 +8,13 @@
 - `src/host/relaunch.ts`、`src/host/desktop-relaunch.ts`：手动重启。
 - `npm ci && npm test`：编译并执行本地测试。
 
-`dev` 构建成功后生成预览分发提交，并同步插件索引；兼容测试独立运行。稳定版在 `main` 单独批准。
+```mermaid
+flowchart LR
+    D["push dev"] --> P["publish.yml<br/>channel: dev"]
+    M["main 手动 dispatch<br/>alpha / rc / stable"] --> Q["publish.yml<br/>channel: inputs.channel"]
+    P --> X["dist 分支"]
+    Q --> X
+    X --> I["索引同步"]
+```
+
+发布规则与索引见 [发布与索引](https://github.com/over04/plugin-index/blob/main/docs/plugin-development/publishing.md)。
