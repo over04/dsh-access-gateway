@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { mobileHandler } from '../lib/host/gateway/mobile.js'
 import { DeviceBindings } from '../lib/host/gateway/bindings.js'
 import { SettingsStore, parsePreferences, permitsHost } from '../lib/host/gateway/settings.js'
 import { backendFile, storeListener } from '../lib/host/gateway/listener-state.js'
@@ -79,6 +80,9 @@ test('an independent HTTP listener requires pairing even on localhost and closes
     assert.equal((await devices.list())[0]?.session?.id,'session-1')
     await devices.revoke((await devices.list())[0]!.id)
     assert.equal((await fetch(page+'state',{headers:{Cookie:cookie}})).status,401)
+    const cleartextProxy = await rawCall(page+'pair',{ Host:'pair.example.test', Origin:'http://pair.example.test',
+      'X-Forwarded-Proto':'http','X-DSH-Gateway-Intent':'1','Content-Type':'application/json' },'{}')
+    assert.deepEqual(JSON.parse(cleartextProxy.text),{error:'insecure-remote-access'})
     // Model HTTPS termination at an existing reverse proxy: backend remains HTTP,
     // but the browser origin and allowed Host stay on the external HTTPS name.
     const external = 'https://pair.example.test:444'
@@ -106,6 +110,47 @@ test('an independent HTTP listener requires pairing even on localhost and closes
     server?.kill()
     relay.closeAllConnections()
     relay.close()
+    await rm(root,{recursive:true,force:true})
+  }
+})
+
+test('LAN HTTP pairing, session selection and sending do not require notifications', async () => {
+  const root = await mkdtemp(join(tmpdir(),'gateway-lan-fixture-'))
+  const relay = mobileHandler(root,{
+    phase: () => ({phase:'ready'}),
+    call: async req => req.kind === 'sessions' ? {sessions:[{id:'session-1',title:'Fixture'}]}
+      : req.kind === 'message' ? {accepted:true} : {latest:[]},
+  })
+  // The runner shares no private interfaces. Exercise the actual handler over HTTP
+  // with a simulated private TCP path while leaving all request headers unchanged.
+  const server = createServer((req,res) => {
+    Object.defineProperties(req.socket,{remoteAddress:{value:'192.168.2.8'},localAddress:{value:'192.168.2.1'}})
+    relay.handle(req,res)
+  })
+  const authority = '192.168.2.1:3443', origin = 'http://' + authority
+  try {
+    await new SettingsStore(join(root,'sharing.json')).save(0,{sharing:true,port:3443,allowedHosts:['192.168.2.1']})
+    await new Promise<void>((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve))
+    const address = server.address()
+    assert.ok(address && typeof address !== 'string')
+    const page = 'http://127.0.0.1:' + address.port + '/dsh-gateway/'
+    const {invitation} = await new DeviceBindings(root).issue()
+    const headers = {Host:authority,Origin:origin,'X-DSH-Gateway-Intent':'1','Content-Type':'application/json'}
+    const body = JSON.stringify({invitation,name:'LAN device'})
+    assert.equal((await rawCall(page+'pair',{...headers,Origin:'http://wrong.example.test'},body)).status,403)
+    const pair = await rawCall(page+'pair',headers,body)
+    assert.equal(pair.status,200,pair.text)
+    assert.doesNotMatch(pair.headers['set-cookie']?.[0] ?? '', /; Secure/)
+    const Cookie = pair.headers['set-cookie']![0]!.split(';')[0]!
+    assert.equal((await rawCall(page+'sessions',{Host:authority,Cookie})).status,200)
+    const paired = {...headers,Cookie}
+    assert.equal((await rawCall(page+'session',paired,JSON.stringify({id:'session-1'}))).status,200)
+    assert.equal((await rawCall(page+'message',paired,JSON.stringify({id:'http-lan-test',text:'fixture'}))).status,200)
+    assert.equal((await rawCall(page+'push',paired,'{}')).status,400)
+  } finally {
+    const close = new Promise<void>(resolve=>server.close(()=>resolve()))
+    server.closeAllConnections()
+    await close
     await rm(root,{recursive:true,force:true})
   }
 })

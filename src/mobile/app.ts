@@ -50,7 +50,7 @@ async function poll() {
     sending.hidden = true
     chooser.hidden = true
     changeSession.hidden = true
-    notification.hidden = !paired || !isSecureContext || !('Notification' in window) || !('PushManager' in window)
+    notification.hidden = !paired || location.protocol !== 'https:' || !isSecureContext || !('Notification' in window) || !('PushManager' in window)
     if (!notification.hidden && !preparingPush && !pushReady) {
       preparingPush = true
       void Promise.all([navigator.serviceWorker.ready, call('push-key').then(async r => {
@@ -132,7 +132,6 @@ if (token !== null) {
 }
 pair.addEventListener('submit', event => {
   event.preventDefault()
-  if (location.protocol !== 'https:' && !isSecureContext) { message('请使用 HTTPS 访问'); return }
   const fields = new FormData(pair)
   const button = pair.querySelector('button')!
   button.disabled = true
@@ -142,7 +141,8 @@ pair.addEventListener('submit', event => {
         const { error }: { error?: string } = await r.json().catch(() => ({}))
         if (error === 'invalid-invitation') message('配对码无效、已过期或已使用，请重新生成。')
         else if (error === 'address-not-allowed') message('此地址未获准访问。')
-        else if (error === 'secure-same-origin-required') message('请从网关的 HTTPS 页面完成配对。')
+        else if (error === 'insecure-remote-access') message('局域网直连可使用 HTTP，远程访问请使用 HTTPS。')
+        else if (error === 'same-origin-required') message('请在当前网关页面完成配对。')
         else if (r.status === 429) message('配对尝试过多，请稍后重试。')
         else message('暂时无法配对，请稍后重试。')
         return
