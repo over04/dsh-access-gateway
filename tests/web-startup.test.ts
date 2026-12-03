@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { onColdBoot } from '../lib/host/web/startup.js'
 
-function launcher(profile: unknown = { name: 'web', startedBundles: ['dsh-universal-restart'] }) {
+function launcher(profile: unknown = { name: 'web', startedBundles: ['dsh-access-gateway'] }) {
   let isReady = false
   const subscribers = new Set<() => void>()
   let starts = 0

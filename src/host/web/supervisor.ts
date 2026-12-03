@@ -189,7 +189,7 @@ async function supervise(config: Launch) {
         while (child === proc && Date.now() < deadline) await delay(125)
         if (child === undefined) {
           const restore = spawn(process.execPath, [...config.execArgv, ...config.argv], {
-            cwd: config.cwd, env: { ...process.env, DSH_UNIVERSAL_RESTART_SKIP_TAKEOVER: '1' },
+            cwd: config.cwd, env: { ...process.env, DSH_ACCESS_GATEWAY_SKIP_TAKEOVER: '1' },
             stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true, shell: false, detached: true,
           })
           restore.on('error', () => {})

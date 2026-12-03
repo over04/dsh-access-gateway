@@ -20,7 +20,7 @@ function inbound(req: IncomingMessage, backend: Backend): IncomingHttpHeaders {
   delete headers[proxyHeader]
   delete headers[relayHeader]
   const path = (req.url ?? '').split('?')[0]
-  if (path === '/api/dsh-universal-restart' || path === ownerSettingsPath) headers[proxyHeader] = backend.token
+  if (path === '/api/dsh-access-gateway' || path === ownerSettingsPath) headers[proxyHeader] = backend.token
   if (headers.cookie) headers.cookie = headers.cookie.split(';').filter(pair => pair.trim().split('=')[0] !== cookieName).join(';')
   return headers
 }

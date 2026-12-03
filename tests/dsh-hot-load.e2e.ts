@@ -30,14 +30,14 @@ test('stock DSH stays running on install, disable and enable; next cold boot tak
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: work, USERPROFILE: work, DSH_HOME: home, PNPM_HOME: join(work, 'pnpm'),
     XDG_CACHE_HOME: join(work, 'cache'), DSH_RESTART_OPERATION_FIXTURE: work, npm_config_cache: join(work, 'npm-cache') }
   for (const name of ['INVOCATION_ID', 'JOURNAL_STREAM', 'LAUNCH_JOBKEY_LABEL', 'PM2_HOME', 'WINSW_EXECUTABLE',
-    'NSSM_SERVICE_NAME', 'DOTNET_RUNNING_IN_CONTAINER', 'container', 'DSH_UNIVERSAL_RESTART_MODE']) delete env[name]
+    'NSSM_SERVICE_NAME', 'DOTNET_RUNNING_IN_CONTAINER', 'container', 'DSH_ACCESS_GATEWAY_MODE']) delete env[name]
   const reserved = createServer()
   await new Promise<void>((ok, fail) => { reserved.once('error', fail); reserved.listen(0, '127.0.0.1', ok) })
   const address = reserved.address()
   assert.ok(address && typeof address !== 'string')
   const origin = `http://127.0.0.1:${address.port}`
   await new Promise<void>(ok => reserved.close(() => ok()))
-  const endpoint = origin + '/api/dsh-universal-restart'
+  const endpoint = origin + '/api/dsh-access-gateway'
   const children: ChildProcess[] = []
   const output: string[] = []
   const diagnostics = () => output.join('').replace(/\?token=[^\s]+/g, '?token=[redacted]').slice(-3500)
@@ -121,7 +121,7 @@ if (process.env.DSH_RESTART_MANAGED_TOKEN) {
       Cookie: auth, Origin: origin, 'Sec-Fetch-Site': 'same-origin', 'X-DSH-Restart-Confirm': '1',
     }, signal: AbortSignal.timeout(5000) })
     assert.equal(manual.status, 202)
-    assert.equal((await manual.json()).progress, '/api/dsh-universal-restart/progress')
+    assert.equal((await manual.json()).progress, '/api/dsh-access-gateway/progress')
     const progressCookie = manual.headers.getSetCookie().map(row => row.split(';')[0]).join('; ')
     assert.ok(progressCookie)
     await eventually(async () => {

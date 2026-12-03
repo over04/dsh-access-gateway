@@ -1,5 +1,5 @@
 {
-  "name": "dsh-universal-restart",
+  "name": "dsh-access-gateway",
   "version": "0.1.0",
   "type": "module",
   "description": "DSH 访问网关",

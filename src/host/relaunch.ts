@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 const shutdownEvent = 'SIGTERM'
 export function webMode(env: NodeJS.ProcessEnv, supported: boolean): 'foreground' | 'supervised' | null {
   if (!supported) return null
-  const mode = env.DSH_UNIVERSAL_RESTART_MODE
+  const mode = env.DSH_ACCESS_GATEWAY_MODE
   if (mode === 'supervised') return 'supervised'
   if (mode !== undefined && mode !== 'foreground') return null
   // Do not start a second host when the service manager already owns the process.

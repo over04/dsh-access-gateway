@@ -1,4 +1,4 @@
-export const gatewayPackage = 'dsh-universal-restart'
+export const gatewayPackage = 'dsh-access-gateway'
 export const gatewayTitle = 'DSH 访问网关'
 export const ownerSettingsPath = '/api/dsh-access-gateway/settings'
 

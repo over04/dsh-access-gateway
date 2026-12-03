@@ -15,7 +15,7 @@ interface Context {
 }
 
 export const inject = ['pluginManager', 'appReady', 'appExit']
-const name = 'dsh-universal-restart'
+const name = 'dsh-access-gateway'
 export function apply(ctx: Context) {
   // File-based driver in an isolated test home. It never opens a network
   // administration route and only calls the same APIs as DSH's plugin UI.

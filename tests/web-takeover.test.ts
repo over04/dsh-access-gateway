@@ -7,7 +7,7 @@ import { launchArgs, targetPath, type Launch } from '../lib/host/web/protocol.js
 test('restart targets remain local and cannot reopen a credential URL', () => {
   assert.equal(targetPath('/chat/123?panel=tools#latest'), '/chat/123?panel=tools#latest')
   for (const path of ['//unknown.test/', '/\\unknown.test/', '/x/..//unknown.test/', '/%2f/unknown.test',
-    '/chat?token=abc', '/api/dsh-universal-restart/progress', 'https://outside.test/']) assert.equal(targetPath(path), '/')
+    '/chat?token=abc', '/api/dsh-access-gateway/progress', 'https://outside.test/']) assert.equal(targetPath(path), '/')
 })
 test('managed arguments retain the user invocation and ask the kernel for the private port', () => {
   const run: Launch = { pid: 2, execArgv: ['--import', '/a'], argv: ['dsh', 'web', '--port', '3040', '--trusted-host', 'dsh.example'],

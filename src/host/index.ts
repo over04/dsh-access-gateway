@@ -43,7 +43,7 @@ function ownerAccess(ctx: HostContext, request: IncomingMessage, peer: unknown, 
   return typeof principal === 'object' && principal !== null && 'kind' in principal && principal.kind === 'owner'
 }
 
-export const name = 'dsh-universal-restart'
+export const name = 'dsh-access-gateway'
 export const inject = ['webServer']
 export function apply(ctx: HostContext): void {
   let busy = false
@@ -66,7 +66,7 @@ export function apply(ctx: HostContext): void {
   else if (!looksLikeDesktopHost()) ctx.effect(() => startTakeover(ctx), 'Web startup takeover')
   let webGrant: { grant: Grant; secure: boolean; created: number } | undefined
   const tickets = new Map<string, number>()
-  const restartPath = '/api/dsh-universal-restart'
+  const restartPath = '/api/dsh-access-gateway'
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact', path: restartPath, auth: 'required',
     async handler(req, res, peer) {

@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium, type Browser, type Page } from 'playwright'
 
-const endpoint = '/api/dsh-universal-restart'
+const endpoint = '/api/dsh-access-gateway'
 type Processes = { app: number; host: number }
 type ProcessInfo = { pid: number; ppid: number; command: string }
 function processes(): ProcessInfo[] {
@@ -122,7 +122,7 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
   const env = { ...process.env, DSH_HOME: join(dir, 'dsh'), DSH_DESKTOP_USER_DATA_DIR: userData,
     DEEPSEEK_API_KEY: 'sk-test-desktop-fixture', DEEPSEEK_BASE_URL: 'http://127.0.0.1:1' }
   const spec = process.env.DSH_PLUGIN_SPEC ?? ('file:' + resolve('.'))
-  if (process.env.CI) assert.match(spec, /^git\+https:\/\/github\.com\/over04\/dsh-universal-restart\.git#[a-f0-9]{40}$/, 'Native CI must install an exact candidate hash')
+  if (process.env.CI) assert.match(spec, /^git\+https:\/\/github\.com\/over04\/dsh-access-gateway\.git#[a-f0-9]{40}$/, 'Native CI must install an exact candidate hash')
   const testPids = new Set<number>()
   let browser: Browser | undefined
   try {

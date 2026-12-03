@@ -46,14 +46,14 @@ test('installed Web plugin cancels without effects and restarts the actual DSH p
   // from the Actions runner service, which does not supervise this DSH child.
   for (const key of ['INVOCATION_ID', 'JOURNAL_STREAM', 'LAUNCH_JOBKEY_LABEL', 'PM2_HOME',
     'WINSW_EXECUTABLE', 'NSSM_SERVICE_NAME', 'DOTNET_RUNNING_IN_CONTAINER', 'container',
-    'DSH_UNIVERSAL_RESTART_MODE']) delete env[key]
+    'DSH_ACCESS_GATEWAY_MODE']) delete env[key]
   const bind = process.env.DSH_RESTART_BIND ?? '127.0.0.1'
   const privateOrigin = 'http://' + bind + ':' + await freePort(bind)
   const base = process.env.DSH_RESTART_TEST_PROXY === '1' ? '/dsh' : ''
   const edge = base ? await fixtureProxy(privateOrigin, base) : undefined
   const origin = edge?.origin ?? privateOrigin
   const entry = origin + base + '/'
-  const endpoint = base + '/api/dsh-universal-restart'
+  const endpoint = base + '/api/dsh-access-gateway'
   const progress = endpoint + '/progress'
   const helperFile = join(work, 'helper.pid')
   const output: string[] = []

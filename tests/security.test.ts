@@ -20,6 +20,6 @@ test('only a direct same-origin localhost confirmation is accepted', () => {
 test('supervised processes need explicit opt-in and a graceful shutdown handler', () => {
   assert.equal(webMode({}, true), 'foreground')
   assert.equal(webMode({ INVOCATION_ID: 'test' }, true), null)
-  assert.equal(webMode({ INVOCATION_ID: 'test', DSH_UNIVERSAL_RESTART_MODE: 'supervised' }, true), 'supervised')
-  assert.equal(webMode({ DSH_UNIVERSAL_RESTART_MODE: 'supervised' }, false), null)
+  assert.equal(webMode({ INVOCATION_ID: 'test', DSH_ACCESS_GATEWAY_MODE: 'supervised' }, true), 'supervised')
+  assert.equal(webMode({ DSH_ACCESS_GATEWAY_MODE: 'supervised' }, false), null)
 })

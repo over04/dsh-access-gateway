@@ -7,7 +7,7 @@ export function onColdBoot(ctx: { get?(name: string): unknown }, start: () => vo
   const profile = data(ctx.get?.('profileContext'))
   const ready = data(ctx.get?.('appReady'))
   if (profile.name !== 'web' || !Array.isArray(profile.startedBundles) ||
-      !profile.startedBundles.includes('dsh-universal-restart') || typeof ready.onReady !== 'function') return () => {}
+      !profile.startedBundles.includes('dsh-access-gateway') || typeof ready.onReady !== 'function') return () => {}
   let subscribing = true
   let consumed = false
   let remove: unknown

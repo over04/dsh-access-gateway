@@ -4,7 +4,7 @@ interface Loader {
   load(input: { id: string; factory(require: (name: string) => unknown): { apply(ctx: ClientContext & GatewayClientContext): void } }): void
 }
 
-const endpoint = '/api/dsh-universal-restart'
+const endpoint = '/api/dsh-access-gateway'
 function webEndpoint(path: string): string {
   const target = new URL(path.slice(1), document.baseURI)
   return target.origin === location.origin ? target.pathname : path
@@ -21,7 +21,7 @@ function restartPalette(): string {
     }).join(';')
   } finally { sample.remove() }
 }
-const marker = 'data-dsh-universal-restart'
+const marker = 'data-dsh-access-gateway'
 const triggerSelector = 'button[data-signed-out][aria-haspopup="menu"][aria-expanded="true"]'
 const menuRows = 'button[role="menuitem"]'
 function nativeRows(menu: HTMLElement): HTMLButtonElement[] {
@@ -89,7 +89,7 @@ function mount(): () => void {
     currentDialog = dialog
     dialog.setAttribute(marker, '')
     const title = document.createElement('h2')
-    title.id = 'dsh-universal-restart-title'
+    title.id = 'dsh-access-gateway-title'
     dialog.setAttribute('aria-labelledby', title.id)
     title.textContent = t.question
     const detail = document.createElement('p')
@@ -245,9 +245,9 @@ function mount(): () => void {
 }
 
 const loader = (window as Window & { __ModuleLoader__?: Loader }).__ModuleLoader__
-loader?.load({ id: 'dsh-universal-restart', factory(require) {
+loader?.load({ id: 'dsh-access-gateway', factory(require) {
   return { apply(ctx) {
-    ctx.effect(mount, 'dsh-universal-restart')
+    ctx.effect(mount, 'dsh-access-gateway')
     registerGatewaySettings(ctx, require)
   } }
 } })

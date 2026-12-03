@@ -12,7 +12,7 @@ export interface WebServices {
   logger: { error(message: string): void }
 }
 
-const tokenSlot = Symbol.for('dsh-universal-restart.managed-token')
+const tokenSlot = Symbol.for('dsh-access-gateway.managed-token')
 export function managedToken(ctx: Pick<WebServices, 'get'>): string | undefined {
   if (!process.connected) return
   // Recover the original process token even on a live update from a version
@@ -94,7 +94,7 @@ function launchPlan(ctx: WebServices): Launch | undefined {
 export function startTakeover(ctx: WebServices): () => void {
   let cancelled = false
   const begin = async () => {
-    if (cancelled || process.env.DSH_UNIVERSAL_RESTART_SKIP_TAKEOVER === '1' || !canSignal() || webMode(process.env, true) !== 'foreground') return
+    if (cancelled || process.env.DSH_ACCESS_GATEWAY_SKIP_TAKEOVER === '1' || !canSignal() || webMode(process.env, true) !== 'foreground') return
     const plan = launchPlan(ctx)
     if (!plan) return
     const child = spawn(process.execPath, [fileURLToPath(new URL('./supervisor.js', import.meta.url))], {
@@ -113,7 +113,7 @@ export function startTakeover(ctx: WebServices): () => void {
         child.once('error', finish).once('exit', exited).once('message', received)
         child.send(plan, error => { if (error) finish(error) })
       })
-      if (cancelled || process.env.DSH_UNIVERSAL_RESTART_SKIP_TAKEOVER === '1' || !canSignal()) { child.kill(); return }
+      if (cancelled || process.env.DSH_ACCESS_GATEWAY_SKIP_TAKEOVER === '1' || !canSignal()) { child.kill(); return }
       child.disconnect()
       child.unref()
       scheduleGracefulExit()
