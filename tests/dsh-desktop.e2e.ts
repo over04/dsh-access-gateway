@@ -64,7 +64,12 @@ async function livePage(browser: Browser): Promise<{ page: Page; status: Install
       // Fresh workspaces may show the official welcome window. No account is used.
       const skip = p.getByRole('button', { name: /Set up later|稍后设置|稍后配置/i })
       if (await skip.first().isVisible()) { await skip.first().click(); continue }
-      if (!/^http:\/\/127\.0\.0\.1:\d+/.test(p.url())) continue
+      if (p.url().startsWith('dsh-app://shell/')) {
+        const apiKey = p.getByRole('button', { name: /^(Add API Key|添加 API Key|添加 API 密钥)$/i })
+        if (await apiKey.first().isVisible()) await apiKey.first().click()
+        continue
+      }
+      if (!p.url().startsWith('dsh-app://app/')) continue
       if (!(await p.locator('button[data-signed-out][aria-haspopup="menu"]:visible').count())) continue
       const status = await p.evaluate(async path => {
         const response = await fetch(path, { cache: 'no-store', credentials: 'same-origin' })
@@ -142,7 +147,7 @@ test('signed official Desktop: real application and Host restart', { timeout: 24
     const first = await livePage(browser)
     const original = await waitFor('official Desktop Host PID', async () => hostPids(appPid))
     testPids.add(original.host)
-    console.log('Desktop capability', { platform: process.platform, http: first.http, supported: first.status.supported, ...original })
+    console.log('Desktop capability', { platform: process.platform, renderer: 'dsh-app://app/', http: first.http, supported: first.status.supported, ...original })
     assert.equal(first.http, 200, 'Plugin must load into official Desktop and admit its local renderer')
     assert.equal(first.status.supported, true, 'Official Desktop Host exposes no compatible restart capability; no forced exit was attempted')
     const editor = first.page.locator('[data-composer-input][contenteditable="true"]:visible').first()
