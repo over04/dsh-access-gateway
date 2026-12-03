@@ -20,7 +20,10 @@ async function port() {
 test('stock Web stays on its original HTTP listener; explicit sharing uses a second port and requires pairing', { timeout: 140000 }, async () => {
   const root=await mkdtemp(join(tmpdir(),'dsh-independent-e2e-'))
   const cli=resolve(process.env.DSH_CLI ?? '')
-  const env={...process.env, HOME:root, USERPROFILE:root, DSH_HOME:join(root,'dsh'), PNPM_HOME:join(root,'pnpm'), DEEPSEEK_API_KEY:'fixture'}
+  const env: NodeJS.ProcessEnv={...process.env, HOME:root, USERPROFILE:root, DSH_HOME:join(root,'dsh'), PNPM_HOME:join(root,'pnpm'), DEEPSEEK_API_KEY:'fixture'}
+  // The test directly owns DSH, not the CI runner's service manager.
+  for (const key of ['INVOCATION_ID','JOURNAL_STREAM','LAUNCH_JOBKEY_LABEL','PM2_HOME',
+    'WINSW_EXECUTABLE','NSSM_SERVICE_NAME','DOTNET_RUNNING_IN_CONTAINER','container','DSH_ACCESS_GATEWAY_MODE']) delete env[key]
   let app: ReturnType<typeof spawn> | undefined
   const pids = join(root,'pids'), observer = join(root,'pid-observer.mjs')
   await writeFile(observer, `import { appendFileSync } from 'node:fs'; appendFileSync(${JSON.stringify(pids)}, String(process.pid)+'\\n')`)
@@ -75,11 +78,12 @@ test('stock Web stays on its original HTTP listener; explicit sharing uses a sec
     let restarted = false
     for(let i=0;i<90&&!restarted;i++) {
       const next = await fetch(restartPath,{headers:{Cookie},signal:AbortSignal.timeout(500)}).then(r=>r.ok?r.json():null).catch(()=>null)
-      const paired = await fetch(state,{headers:{Cookie:device},signal:AbortSignal.timeout(500)}).then(r=>r.ok).catch(()=>false)
+      const paired = await fetch(state,{headers:{Cookie:device},signal:AbortSignal.timeout(500)}).then(async r=>r.ok && (await r.json()).phase==='ready').catch(()=>false)
       restarted = Boolean(next?.instance && next.instance !== before.instance && paired)
       if(!restarted) await sleep(180)
     }
     assert.ok(restarted,'manual restart must keep the shared device paired')
+    // Kill the replacement after its transition lease has cleared.
     const seen = await knownPids()
     assert.ok(seen.length >= 2)
     process.kill(seen.at(-1)!,'SIGKILL')
