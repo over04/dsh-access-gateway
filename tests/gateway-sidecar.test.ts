@@ -60,7 +60,7 @@ test('the Desktop sidecar keeps the same entry while the DSH backend changes', {
       if (!reply) await sleep(100)
     }
     assert.equal(reply?.status, 200)
-    const { invitation } = await bindings.issue(origin)
+    const { invitation } = await bindings.issue()
     const headers = { Origin: origin, 'X-DSH-Gateway-Intent': '1', 'Content-Type': 'application/json' }
     const pair = await fetch(mobile + 'pair', { method: 'POST', headers, body: JSON.stringify({ invitation, name: 'Phone' }) })
     assert.equal(pair.status, 200)

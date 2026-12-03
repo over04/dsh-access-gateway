@@ -1,11 +1,9 @@
 import { isAbsolute, join } from 'node:path'
-import { isIP } from 'node:net'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { ownerSettingsPath, type GatewayPlatform, type GatewaySettings, type GatewayPreferences } from '../../shared/gateway-config.js'
 import { DeviceBindings } from './bindings.js'
-import { mobilePrefix } from './mobile-page.js'
 import { data } from '../web/protocol.js'
-import { canonicalAuthority, SettingsConflict, SettingsStore, UnusableSettings, permitsHost } from './settings.js'
+import { SettingsConflict, SettingsStore, UnusableSettings } from './settings.js'
 
 interface GatewayContext {
   get?(name: string): unknown
@@ -50,14 +48,6 @@ export function installOwnerSettings(
   const directory = join(profile.dir, 'dsh-access-gateway')
   const store = new SettingsStore(join(directory, 'sharing.json'))
   const devices = new DeviceBindings(directory)
-  function createEntry(address: string, port: number): URL {
-    const authority = canonicalAuthority(address)
-    if (!authority) throw new UnusableSettings('invalid-share-address')
-    const host = isIP(authority.hostname) === 6 ? '[' + authority.hostname + ']' : authority.hostname
-    const local = authority.hostname === '127.0.0.1' || authority.hostname === 'localhost'
-    const dest = authority.authority === host && (local || isIP(authority.hostname)) ? host + ':' + port : authority.authority
-    return new URL((local ? 'http://' : 'https://') + dest + '/')
-  }
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact', path: ownerSettingsPath, auth: 'required',
     async handler(req, res, peer) {
@@ -68,16 +58,9 @@ export function installOwnerSettings(
         const payload = req.method === 'POST' ? data(await readBody(req)) : {}
         if (payload.action === 'pair-code') {
           const { preferences } = await store.load()
-          if (!preferences.sharing || typeof payload.address !== 'string' ||
-              payload.address !== '127.0.0.1' && !preferences.allowedHosts.includes(payload.address)) {
-            throw new UnusableSettings('invalid-share-address')
-          }
-          const entry = createEntry(payload.address, preferences.port)
-          if (entry.protocol !== 'http:' && !permitsHost(entry.host, preferences)) throw new UnusableSettings('invalid-share-address')
-          const invitation = await devices.issue(entry.origin)
-          entry.pathname = entry.pathname.replace(/\/$/, '') + mobilePrefix
-          entry.hash = new URLSearchParams({ invite: invitation.invitation }).toString()
-          json(res, 200, { url: entry.href, code: invitation.invitation, expiresAt: invitation.expiresAt }); return
+          if (!preferences.sharing) throw new UnusableSettings('sharing-disabled')
+          const invitation = await devices.issue()
+          json(res, 200, { code: invitation.invitation, expiresAt: invitation.expiresAt }); return
         }
         if (payload.action === 'revoke') {
           if (typeof payload.deviceId !== 'string') throw new UnusableSettings('invalid-device')

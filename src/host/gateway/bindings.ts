@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 export interface BoundSession { id: string; title: string }
 export interface Device { id: string; name: string; session: BoundSession | null; origin: string; pairedAt: number; expiresAt: number }
-interface Invitation { origin: string; expiresAt: number }
+interface Invitation { expiresAt: number }
 interface StoredDevice extends Device { key: string }
 const random = () => randomBytes(32).toString('base64url')
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -28,7 +28,7 @@ export class DeviceBindings {
     for (const dir of [this.#invites(), this.#devices()]) await mkdir(dir, { recursive: true, mode: 0o700 })
   }
 
-  async issue(origin: string): Promise<{ invitation: string; expiresAt: number }> {
+  async issue(): Promise<{ invitation: string; expiresAt: number }> {
     await this.#paths()
     const now = this.now()
     const rows = (await readdir(this.#invites())).filter(file => /^[a-f0-9]{64}\.json$/.test(file))
@@ -42,7 +42,7 @@ export class DeviceBindings {
     if (open >= 12) throw new Error('too-many-pending-invitations')
     const invitation = random(), expiresAt = now + 5 * 60_000
     await writeFile(join(this.#invites(), digest(invitation) + '.json'),
-      JSON.stringify({ origin, expiresAt }),
+      JSON.stringify({ expiresAt }),
       { mode: 0o600, flag: 'wx' })
     return { invitation, expiresAt }
   }
@@ -51,12 +51,11 @@ export class DeviceBindings {
     if (!valid(invitation)) return
     await this.#paths()
     const file = join(this.#invites(), digest(invitation) + '.json')
-    if ((await readJson<Invitation>(file))?.origin !== origin) return
     const claimed = join(this.#invites(), '.' + randomUUID())
     try { await rename(file, claimed) } catch (error) { if (missing(error)) return; throw error }
     try {
       const value = await readJson<Invitation>(claimed), now = this.now()
-      if (!value || value.origin !== origin || value.expiresAt <= now) return
+      if (!value || !Number.isFinite(value.expiresAt) || value.expiresAt <= now) return
       const token = random()
       const device: Device = {
         id: randomUUID(), name: label(name, 80) || 'Mobile', session: null, origin,

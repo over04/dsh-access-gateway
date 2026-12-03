@@ -69,8 +69,7 @@ test('an independent HTTP listener requires pairing even on localhost and closes
     }
     assert.equal(status?.status,401,'localhost is not preauthenticated')
     const devices=new DeviceBindings(root)
-    const code=await devices.issue(origin)
-    assert.equal(await devices.redeem(code.invitation,'Wrong','https://pair.example.test'),undefined)
+    const code=await devices.issue()
     const headers={Origin:origin,'X-DSH-Gateway-Intent':'1','Content-Type':'application/json'}
     const pair=await fetch(page+'pair',{method:'POST',headers,body:JSON.stringify({invitation:code.invitation,name:'Test device'})})
     assert.equal(pair.status,200)
@@ -82,16 +81,21 @@ test('an independent HTTP listener requires pairing even on localhost and closes
     assert.equal((await fetch(page+'state',{headers:{Cookie:cookie}})).status,401)
     // Model HTTPS termination at an existing reverse proxy: backend remains HTTP,
     // but the browser origin and allowed Host stay on the external HTTPS name.
-    const external = 'https://pair.example.test'
-    const remoteCode = await devices.issue(external)
-    const forwarded = { Host:'pair.example.test', Origin:external, 'X-DSH-Gateway-Intent':'1',
+    const external = 'https://pair.example.test:444'
+    const remoteCode = await devices.issue()
+    const forwarded = { Host:'pair.example.test:444', Origin:external, 'X-DSH-Gateway-Intent':'1',
       'X-Forwarded-Proto':'https', 'Content-Type':'application/json' }
-    const remote = await rawCall(page+'pair',forwarded,JSON.stringify({invitation:remoteCode.invitation,name:'Remote device'}))
+    const body = JSON.stringify({invitation:remoteCode.invitation,name:'Remote device'})
+    const rejected = await rawCall(page+'pair',{...forwarded,Host:'other.example.test:444',Origin:'https://other.example.test:444'},body)
+    assert.equal(rejected.status,403)
+    assert.deepEqual(JSON.parse(rejected.text),{error:'address-not-allowed'})
+    const remote = await rawCall(page+'pair',forwarded,body)
     assert.equal(remote.status,200,remote.text)
+    assert.equal((await rawCall(page+'pair',forwarded,body)).status,403)
     assert.match(remote.headers['set-cookie']?.[0] ?? '',/Secure/)
     const remoteCookie=remote.headers['set-cookie']![0]!.split(';')[0]!
-    assert.equal((await rawCall(page+'state',{Host:'pair.example.test',Cookie:remoteCookie})).status,200)
-    assert.equal((await rawCall(page+'state',{Host:'pair.example.test:444',Cookie:remoteCookie})).status,401)
+    assert.equal((await rawCall(page+'state',{Host:'pair.example.test:444',Cookie:remoteCookie})).status,200)
+    assert.equal((await rawCall(page+'state',{Host:'pair.example.test',Cookie:remoteCookie})).status,401)
     assert.equal((await rawCall(page+'state',{Host:'other.example.test',Cookie:remoteCookie})).status,403)
     assert.equal((await fetch(page+'state',{headers:{Cookie:remoteCookie}})).status,401)
     const exit=new Promise(resolve=>server!.once('exit',resolve))

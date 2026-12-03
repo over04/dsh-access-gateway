@@ -61,10 +61,11 @@ test('stock Web stays on its original HTTP listener; explicit sharing uses a sec
     assert.equal(await fetch(sharedOrigin).then(()=>false).catch(()=>true),true)
     const enabled=await set({revision:settings.revision,preferences:{sharing:true,port:shared,allowedHosts:['pair.example.test:443']}})
     assert.equal(enabled.status,200,await enabled.clone().text())
-    const code=await set({action:'pair-code',address:'127.0.0.1'})
+    const code=await set({action:'pair-code'})
     assert.equal(code.status,200,await code.clone().text())
     const pair=await code.json()
-    assert.equal(new URL(pair.url).origin,sharedOrigin)
+    assert.match(pair.code, /^[A-Za-z0-9_-]{43}$/)
+    assert.equal(pair.url, undefined)
     const state=sharedOrigin+'/dsh-gateway/state'
     assert.equal((await fetch(state)).status,401)
     const redeem=await fetch(sharedOrigin+'/dsh-gateway/pair',{method:'POST',headers:{Origin:sharedOrigin,'X-DSH-Gateway-Intent':'1','Content-Type':'application/json'},body:JSON.stringify({invitation:pair.code,name:'Fixture'})})

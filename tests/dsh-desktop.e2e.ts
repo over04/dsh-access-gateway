@@ -233,10 +233,10 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
         ...previous.data.preferences, port: sharingPort, sharing: true, allowedHosts: ['127.0.0.1'],
       } })
       assert.equal(enabled.status, 200, JSON.stringify(enabled))
-      const issued = await gatewayAdmin(first.page, { action: 'pair-code', address: '127.0.0.1' })
+      const issued = await gatewayAdmin(first.page, { action: 'pair-code' })
       assert.equal(issued.status, 200, JSON.stringify(issued))
-      const url = new URL(issued.data.url)
-      const invitation = new URLSearchParams(url.hash.slice(1)).get('invite')
+      const invitation = issued.data.code
+      assert.match(invitation, /^[A-Za-z0-9_-]{43}$/)
       const pair = await fetch(mobileOrigin + '/dsh-gateway/pair', { method: 'POST', headers: {
         'Content-Type': 'application/json', Origin: mobileOrigin, 'X-DSH-Gateway-Intent': '1',
       }, body: JSON.stringify({ invitation, name: 'Official Desktop test phone' }) })

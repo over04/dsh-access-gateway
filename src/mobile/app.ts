@@ -136,11 +136,19 @@ pair.addEventListener('submit', event => {
   const fields = new FormData(pair)
   const button = pair.querySelector('button')!
   button.disabled = true
-  void call('pair', { invitation: fields.get('invite'), name: fields.get('name') })
-    .then(r => {
-      if (!r.ok) throw new Error()
+  void call('pair', { invitation: String(fields.get('invite') ?? '').trim(), name: fields.get('name') })
+    .then(async r => {
+      if (!r.ok) {
+        const { error }: { error?: string } = await r.json().catch(() => ({}))
+        if (error === 'invalid-invitation') message('配对码无效、已过期或已使用，请重新生成。')
+        else if (error === 'address-not-allowed') message('此地址未获准访问。')
+        else if (error === 'secure-same-origin-required') message('请从网关的 HTTPS 页面完成配对。')
+        else if (r.status === 429) message('配对尝试过多，请稍后重试。')
+        else message('暂时无法配对，请稍后重试。')
+        return
+      }
       paired = true; pair.reset(); pair.hidden = true; message('配对成功')
-    }).catch(() => message('邀请已失效，或当前地址不允许配对')).finally(() => { button.disabled = false })
+    }).catch(() => message('暂时无法配对，请检查连接后重试。')).finally(() => { button.disabled = false })
 })
 sending.addEventListener('submit', event => {
   event.preventDefault()

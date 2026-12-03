@@ -42,18 +42,20 @@ test('single-use pairing is bound to exactly one session and remains revocable a
     const one = new DeviceBindings(dir, () => now), two = new DeviceBindings(dir, () => now)
     const session = { id: 'session-1', title: 'Test' }
     const origin = 'https://gateway.example.test'
-    const { invitation } = await one.issue(origin)
-    const result = (await Promise.all([one.redeem(invitation, 'One', origin), two.redeem(invitation, 'Two', origin)])).filter(x => x !== undefined)
+    const { invitation } = await one.issue()
+    const result = (await Promise.all([one.redeem(invitation, 'One', origin), two.redeem(invitation, 'Two', origin + ':8443')])).filter(x => x !== undefined)
     assert.equal(result.length, 1)
     const signed = result[0]!
-    assert.equal((await two.admit(signed.token, origin))?.session, null)
-    await two.bind(signed.token, origin, session)
-    assert.deepEqual((await two.admit(signed.token, origin))?.session, session)
+    const selectedOrigin = signed.device.origin
+    assert.equal(await two.admit(signed.token, selectedOrigin === origin ? origin + ':8443' : origin), undefined)
+    assert.equal((await two.admit(signed.token, selectedOrigin))?.session, null)
+    await two.bind(signed.token, selectedOrigin, session)
+    assert.deepEqual((await two.admit(signed.token, selectedOrigin))?.session, session)
     assert.equal(await one.redeem(invitation, 'Three', origin), undefined)
-    const expired = await one.issue(origin)
+    const expired = await one.issue()
     now = expired.expiresAt + 1
     assert.equal(await two.redeem(expired.invitation, 'Late', origin), undefined)
     await two.revoke(signed.device.id)
-    assert.equal(await one.admit(signed.token, origin), undefined)
+    assert.equal(await one.admit(signed.token, selectedOrigin), undefined)
   } finally { await rm(dir, { recursive: true, force: true }) }
 })

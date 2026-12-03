@@ -65,7 +65,8 @@ export function registerGatewaySettings(ctx: GatewayClientContext, runtimeRequir
       const [address, setAddress] = react.useState('')
       const [feedback, setFeedback] = react.useState('')
       const [pending, setPending] = react.useState(false)
-      const [invitation, setInvitation] = react.useState<{ url: string; code: string; expiresAt: number } | null>(null)
+      const [issuing, setIssuing] = react.useState(false)
+      const [invitation, setInvitation] = react.useState<{ code: string; expiresAt: number } | null>(null)
       const request = (body: Record<string, unknown>): Promise<Response> => fetch(ownerSettingsUrl(), {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-DSH-Restart-Confirm': '1' },
         body: JSON.stringify(body),
@@ -76,16 +77,18 @@ export function registerGatewaySettings(ctx: GatewayClientContext, runtimeRequir
         setAllowedHosts(old => old.includes(next) ? old : [...old, next])
         setAddress('')
       }
-      const invite = (approvedAddress: string) => {
+      const invite = () => {
+        setIssuing(true)
         setInvitation(null); setFeedback('')
-        void request({ action: 'pair-code', address: approvedAddress }).then(async r => {
+        void request({ action: 'pair-code' }).then(async r => {
           if (!r.ok) throw new Error()
           setInvitation(await r.json())
-        }).catch(() => setFeedback(label('无法创建配对码，请检查此地址。', 'Could not create a pairing code. Check the address.')))
+        }).catch(() => setFeedback(label('无法生成配对码。', 'Could not generate a pairing code.'))).finally(() => setIssuing(false))
       }
       const copy = (value: string) => {
-        void navigator.clipboard.writeText(value).then(() => setFeedback(label('已复制', 'Copied')))
-          .catch(() => setFeedback(label('复制失败，可手动选中配对码。', 'Copy failed. Select the pairing code manually.')))
+        const copyFailed = () => setFeedback(label('复制失败，可手动选中配对码。', 'Copy failed. Select the pairing code manually.'))
+        if (!navigator.clipboard) { copyFailed(); return }
+        void navigator.clipboard.writeText(value).then(() => setFeedback(label('已复制', 'Copied'))).catch(copyFailed)
       }
       const revoke = (deviceId: string) => {
         void request({ action: 'revoke', deviceId }).then(async r => {
@@ -130,7 +133,8 @@ export function registerGatewaySettings(ctx: GatewayClientContext, runtimeRequir
           const updated: GatewaySettings = await r.json()
           setSettings(updated)
           setSavedPreferences(updated.preferences)
-          setAllowedHosts(updated.preferences.allowedHosts); setAddress(''); setInvitation(null)
+          setAllowedHosts(updated.preferences.allowedHosts); setAddress('')
+          if (!updated.preferences.sharing) setInvitation(null)
           setFeedback(label('已保存', 'Saved'))
         }).catch(error => { setFailed(true); setFeedback(String(error?.message ?? error)) }).finally(() => setPending(false))
       }
@@ -160,9 +164,7 @@ export function registerGatewaySettings(ctx: GatewayClientContext, runtimeRequir
           ...allowedHosts.map(host => h('div', { key: host, style: split },
             h('span', { style: { flex: '1 1 120px', minWidth: 0, overflowWrap: 'anywhere' } }, host),
             h('div', { style: row },
-              savedPreferences?.sharing && savedPreferences.allowedHosts.includes(host)
-                ? smallButton({ variant: 'outline', onClick: () => invite(host) }, label('配对', 'Pair')) : null,
-              smallButton({ variant: 'toolbar', onClick: () => { setAllowedHosts(old => old.filter(x => x !== host)); setInvitation(null) },
+              smallButton({ variant: 'toolbar', onClick: () => setAllowedHosts(old => old.filter(x => x !== host)),
                 disabled: pending, icon: h(ui.IconTrashOutlineRegular, { size: 14 }),
                 'aria-label': label('移除 ', 'Remove ') + host, title: label('移除', 'Remove') })))),
           h('div', { style: row },
@@ -175,14 +177,14 @@ export function registerGatewaySettings(ctx: GatewayClientContext, runtimeRequir
               icon: h(ui.IconPlusOutlineRegular, { size: 14 }) }, label('添加', 'Add'))),
           h('p', { style: subtle }, label('填写浏览器访问时使用的域名或 IP。', 'Enter the domain or IP used by the browser.')))),
         savedPreferences?.sharing ? field(label('设备配对', 'Device pairing'), h('div', { style: stack },
-          h('div', { style: row }, smallButton({ variant: 'outline', onClick: () => invite('127.0.0.1') },
-            label('创建本机配对链接', 'Create local pairing link'))),
+          h('div', { style: row }, smallButton({ variant: 'outline', onClick: invite, disabled: issuing || pending, 'data-dsh-gateway-issue-code': '' },
+            label('生成配对码', 'Generate pairing code'))),
           invitation ? h('div', { style: stack },
             textInput({ value: invitation.code, readOnly: true, 'aria-label': label('配对码', 'Pairing code'),
               onFocus: (e: { currentTarget: HTMLInputElement }) => e.currentTarget.select() }),
             h('div', { style: row },
-              smallButton({ variant: 'outline', onClick: () => copy(invitation.url) }, label('复制配对链接', 'Copy pairing link')),
-              smallButton({ variant: 'outline', onClick: () => copy(invitation.code) }, label('复制配对码', 'Copy pairing code')))) : null)) : null,
+              smallButton({ variant: 'outline', onClick: () => copy(invitation.code) }, label('复制配对码', 'Copy pairing code'))),
+            h('p', { style: subtle }, label('可在任一允许的访问地址使用。5 分钟内有效，仅可使用一次。', 'Works on any allowed address. Expires after 5 minutes or one use.'))) : null)) : null,
         settings.devices?.length ? field(label('已配对设备', 'Paired devices'), h('div', { style: stack },
           ...settings.devices.map(device => h('div', { key: device.id, style: split },
             h('span', { style: { minWidth: 0, flex: '1 1 120px', overflowWrap: 'anywhere' } },
