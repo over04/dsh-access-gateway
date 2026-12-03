@@ -43,10 +43,11 @@ export function mobileHandler(directory: string) {
     return req.headers.origin === undefined || readOrigin(req.headers.origin,canonicalAuthority(req.headers.host ?? '')?.hostname ?? '')!==undefined
   }
   async function authorize(req: IncomingMessage, legacy=false): Promise<{device:Device;token:string;secure:boolean}|undefined> {
-    const origin=browserOrigin(req), token=cookie(req,cookieName) ?? (legacy?cookie(req,legacyName):undefined)
-    if (!token || !origin) return
-    const device=await devices.admit(token,origin.origin)
-    if(device)return {device,token,secure:origin.protocol==='https:'}
+    const host=canonicalAuthority(req.headers.host ?? '')
+    const token=cookie(req,cookieName) ?? (legacy?cookie(req,legacyName):undefined)
+    if (!token || !host) return
+    const device=await devices.admitHost(token,host.hostname)
+    if(device)return {device,token,secure:URL.parse(device.origin)?.protocol==='https:'}
   }
   async function handle(req: IncomingMessage,res: ServerResponse) {
     try {

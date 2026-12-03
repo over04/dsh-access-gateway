@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { canonicalAuthority } from './settings.js'
 
 export interface BoundSession { id: string; title: string }
 export interface Device { id: string; name: string; session: BoundSession | null; origin: string; pairedAt: number }
@@ -77,6 +78,15 @@ export class DeviceBindings {
     if (!token || !valid(token)) return
     const saved = await readJson<StoredDevice>(join(this.#devices(), digest(token) + '.json'))
     if (!saved || saved.origin !== origin) return
+    return this.#publicDevice(saved)
+  }
+
+  async admitHost(token: string, hostname: string): Promise<Device | undefined> {
+    if (!valid(token)) return
+    const saved = await readJson<StoredDevice>(join(this.#devices(), digest(token) + '.json'))
+    if (!saved) return
+    const registered = URL.parse(saved.origin)
+    if (!registered || canonicalAuthority(registered.host)?.hostname !== hostname) return
     return this.#publicDevice(saved)
   }
 
