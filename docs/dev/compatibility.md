@@ -1,16 +1,18 @@
 # 兼容性报告
 
-## 当前验证状态
+## 冷启动修复（0.1.0-dev.4）
 
 | 运行方式 | DSH 版本 | 当前结果 |
 | --- | --- | --- |
 | Desktop · Windows | 0.2.2-rc.5 | 沿用[官方应用强制重启通过记录](https://github.com/over04/dsh-universal-restart/actions/runs/47048942032)，本次未改动 |
 | Desktop · macOS | 0.2.2-rc.5 | 沿用[官方应用强制重启通过记录](https://github.com/over04/dsh-universal-restart/actions/runs/47048407678/job/144053849909)，本次未改动 |
-| Web · Windows | 0.2.2-rc.5、0.2.3-alpha.3 | [新流程通过](https://github.com/over04/dsh-universal-restart/actions/runs/47058563527/job/144087999265)，RC 和 alpha 均通过 |
-| Web · macOS | 0.2.2-rc.5、0.2.3-alpha.3 | [新流程通过](https://github.com/over04/dsh-universal-restart/actions/runs/47058563527/job/144087999306)，RC 和 alpha 均通过 |
-| Web · Linux | 0.2.2-rc.5、0.2.3-alpha.3 | 自动接管、重启中刷新、日志与恢复原会话通过 |
+| Web · Windows | 0.2.2-rc.5、0.2.3-alpha.3 | 本次热安装、开关插件、冷启动接管、手动重启通过 |
+| Web · macOS | 0.2.2-rc.5、0.2.3-alpha.3 | 本次热安装、开关插件、冷启动接管、手动重启通过 |
+| Web · Linux | 0.2.2-rc.5、0.2.3-alpha.3 | 本次热安装、开关插件、冷启动接管、手动重启通过（本地） |
 
 [Windows/macOS Web 完整验证记录](https://github.com/over04/dsh-universal-restart/actions/runs/47058563527) · [预览版 `0.1.0-dev.3`](https://github.com/over04/dsh-universal-restart/commit/f103c5a20abab7c9c6b12bfd70eb8c6f915a1b42)
+
+[本次 Windows/macOS 测试和预览发布](https://github.com/over04/dsh-universal-restart/actions/runs/47061094251) · [安装提交](https://github.com/over04/dsh-universal-restart/commit/9b287a7f29145833d60976d479df8433aa712f08)
 
 访问方式单独验证：iPhone 尺寸 WebKit 模拟、带路径前缀的本地反向代理通过。真机 Safari 和真实 NPM 部署待测。
 
