@@ -1,97 +1,32 @@
 name: Publish DSH distribution
+
 on:
   push:
     branches: [dev]
-    paths: [src/**, lib/**, cordis.patch.yml, package.json, package-lock.json, .github/workflows/publish-dsh.yml, scripts/publish-dsh.ts]
   workflow_dispatch:
     inputs:
-      publish_stable:
-        description: Approve publishing the current main commit as a stable release
-        type: boolean
-        default: false
+      channel:
+        description: '发布通道'
+        type: choice
+        options: [alpha, rc, stable]
+        default: alpha
+
 permissions:
   contents: write
-concurrency:
-  group: dsh-dist-publisher
-  cancel-in-progress: false
+
 jobs:
-  publish:
-    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[verify-gateway]') && !contains(github.event.head_commit.message, '[verify-ci-speed]') && !contains(github.event.head_commit.message, '[test-desktop]') && !contains(github.event.head_commit.message, '[test-desktop-windows]') && !contains(github.event.head_commit.message, '[test-desktop-macos]') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24.22.3'
-          cache: npm
-      - run: npm ci --no-audit --no-fund
-      - name: Verify reused Desktop candidate
-        id: verified
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[reuse-desktop-ci]')
-        run: |
-          candidate="$(git show -s --format=%B HEAD | sed -n 's/^Verified-Desktop-Candidate: //p')"
-          [[ "$candidate" =~ ^[0-9a-f]{40}$ ]]
-          git fetch --no-tags origin "$candidate"
-          git diff --exit-code "$candidate" HEAD -- src lib cordis.patch.yml package.json package-lock.json
-          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
-      - name: Build dev preview
-        if: github.ref == 'refs/heads/dev'
-        run: npm run build
-      - name: Verify stable source
-        if: github.ref != 'refs/heads/dev'
-        run: npm test
-      - run: git diff --exit-code -- lib
-      - name: Verify publisher
-        if: github.ref != 'refs/heads/dev'
-        run: |
-          npx --no-install tsc --noEmit --module NodeNext --target ES2023 --strict --skipLibCheck --allowImportingTsExtensions --noUncheckedIndexedAccess --exactOptionalPropertyTypes scripts/publish-dsh.ts
-          node --test scripts/publish-dsh.test.ts
-      - name: Publish commit-hash distributions
-        id: publish
-        env:
-          DSH_ALLOW_STABLE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_stable == true }}
-        run: |
-          node --input-type=module <<'JS'
-          import { appendFileSync } from 'node:fs';
-          import { publish } from './scripts/publish-dsh.ts';
-          const rows = publish({ allowStable: process.env.DSH_ALLOW_STABLE === 'true', approvedSource: process.env.GITHUB_SHA });
-          const hash = rows.at(-1)?.releaseCommit ?? '';
-          appendFileSync(process.env.GITHUB_OUTPUT, 'hash=' + hash + '\n');
-          JS
-      - name: Install the published Git hash and verify restart
-        if: github.ref != 'refs/heads/dev' && steps.publish.outputs.hash != '' && steps.verified.outputs.candidate == ''
-        env:
-          DIST_HASH: ${{ steps.publish.outputs.hash }}
-        run: |
-          npm install --global pnpm@11.25.0
-          npm install --prefix "$RUNNER_TEMP/dsh-runtime" --no-audit --no-fund @deepseek-ai/dsh@0.2.3-alpha.3
-          npx playwright install --with-deps chromium
-          export DSH_CLI="$RUNNER_TEMP/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
-          DSH_PLUGIN_SPEC="git+https://github.com/$GITHUB_REPOSITORY.git#$DIST_HASH" npm run test:web
-      - name: Verify distribution contains the tested runtime
-        if: steps.publish.outputs.hash != '' && steps.verified.outputs.candidate != ''
-        env:
-          DIST_HASH: ${{ steps.publish.outputs.hash }}
-          VERIFIED_CANDIDATE: ${{ steps.verified.outputs.candidate }}
-        run: |
-          git diff --exit-code "$VERIFIED_CANDIDATE" "$DIST_HASH" -- src lib cordis.patch.yml
-          git show "$DIST_HASH:package.json" | node --input-type=module -e 'const s=JSON.parse(await new Response(process.stdin).text()); if (!/-dev\.\d+$/.test(s.version)) process.exit(1)'
-      - name: Trigger immediate index sync
-        if: steps.publish.outputs.hash != '' || github.event_name == 'workflow_dispatch' || github.run_attempt > 1
-        env:
-          INDEX_SYNC_TOKEN: ${{ secrets.DSH_INDEX_SYNC_TOKEN }}
-        run: |
-          if [ -z "$INDEX_SYNC_TOKEN" ]; then
-            echo "::error::DSH_INDEX_SYNC_TOKEN is not configured"
-            exit 1
-          fi
-          curl --silent --show-error --fail-with-body --retry 3 --max-time 20 \
-            --header "Authorization: Bearer $INDEX_SYNC_TOKEN" \
-            --header 'Accept: application/vnd.github+json' \
-            --header 'X-GitHub-Api-Version: 2022-11-28' \
-            --header 'Content-Type: application/json' \
-            --data '{"ref":"main"}' \
-            https://api.github.com/repos/over04/plugin-index/actions/workflows/sync.yml/dispatches
+  dev:
+    if: github.event_name == 'push'
+    uses: over04/plugin-index/.github/workflows/publish.yml@main
+    with:
+      channel: dev
+      runtime: 'lib/host/index.js,lib/host/relaunch.js,lib/host/security.js,lib/host/wait-and-launch.js,lib/client/index.js,cordis.patch.yml,package.json,package-lock.json'
+    secrets: inherit
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    uses: over04/plugin-index/.github/workflows/publish.yml@main
+    with:
+      channel: ${{ inputs.channel }}
+      runtime: 'lib/host/index.js,lib/host/relaunch.js,lib/host/security.js,lib/host/wait-and-launch.js,lib/client/index.js,cordis.patch.yml,package.json,package-lock.json'
+    secrets: inherit
