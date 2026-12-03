@@ -23,10 +23,10 @@
 
 ### Web
 
-在终端安装预览版 `0.1.0-dev.9`：
+在终端安装预览版 `0.1.0-dev.10`：
 
 ```sh
-dsh plugin --profile web add 'git+https://github.com/over04/dsh-access-gateway.git#a47c3fe53a5311ba6555423f6e08c2ef71942744'
+dsh plugin --profile web add 'git+https://github.com/over04/dsh-access-gateway.git#1f5426506c4f176bc750bcfe3bdae554357b716a'
 ```
 
 ### Desktop
