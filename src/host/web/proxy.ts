@@ -6,7 +6,7 @@ import { relayHeader, relayPath } from '../gateway/session-relay.js'
 import { ownerSettingsPath } from '../../shared/gateway-config.js'
 import { proxyHeader, cookieName } from './protocol.js'
 
-export interface Backend { port: number; cert?: Buffer; token: string }
+export interface Backend { port: number; cert?: Buffer; token: string; localEntryToken?: string }
 const hop = ['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade']
 
 function trimHop(headers: IncomingHttpHeaders): IncomingHttpHeaders {
@@ -67,13 +67,46 @@ export function health(backend: Backend): Promise<boolean> {
     upstream.end()
   })
 }
-export function proxy(backend: Backend, req: IncomingMessage, res: ServerResponse): void {
-  const upstream = request(backend, req.url ?? '/', req.method ?? 'GET', inbound(req, backend))
-  upstream.on('response', response => {
+export function proxy(backend: Backend, req: IncomingMessage, res: ServerResponse, directEntry = false): void {
+  const headers = inbound(req, backend)
+  const upstream = request(backend, req.url ?? '/', req.method ?? 'GET', headers)
+  const relayResponse = (response: IncomingMessage) => {
     if (res.destroyed) { response.destroy(); return }
     res.writeHead(response.statusCode ?? 502, trimHop(response.headers))
     response.on('error', () => res.destroy())
     response.pipe(res)
+  }
+  upstream.on('response', response => {
+    if (!directEntry || response.statusCode !== 401 || !backend.localEntryToken || res.destroyed) {
+      relayResponse(response)
+      return
+    }
+    response.resume()
+    // Exchange through DSH's native route over the private backend connection.
+    // The browser sees only DSH's HttpOnly cookie and the clean redirect.
+    const login = request(backend, '/?token=' + encodeURIComponent(backend.localEntryToken), 'GET', headers)
+    login.setTimeout(5000, () => login.destroy())
+    login.on('error', () => {
+      if (!res.headersSent && !res.destroyed) {
+        res.writeHead(503, { 'Cache-Control': 'no-store' })
+        res.end('DSH local sign-in is unavailable.')
+      }
+    })
+    res.once('close', () => { if (!res.writableFinished) login.destroy() })
+    login.on('response', reply => {
+      reply.resume()
+      if (res.destroyed) return
+      if (![302, 303].includes(reply.statusCode ?? 0) || !reply.headers['set-cookie']) {
+        // Never return the body of a request carrying the private launch token.
+        res.writeHead(401, { 'Cache-Control': 'no-store' })
+        res.end('DSH local sign-in is unavailable.')
+        return
+      }
+      res.writeHead(303, { Location: '/', 'Set-Cookie': reply.headers['set-cookie'],
+        'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
+      res.end()
+    })
+    login.end()
   })
   upstream.on('error', () => {
     if (res.headersSent) res.destroy()

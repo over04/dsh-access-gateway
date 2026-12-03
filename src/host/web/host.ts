@@ -8,6 +8,7 @@ import { canSignal, scheduleGracefulExit, webMode } from '../relaunch.js'
 
 export interface WebServices {
   get?(name: string): unknown
+  emit?(source: unknown, name: string, base: string, entries: unknown[]): void
   webServer: { host?: string; port?: number; protocol?: string; getOrigin?(): string }
   logger: { error(message: string): void }
 }
@@ -47,6 +48,26 @@ export function offerManagedRestart(grant: Grant): Promise<void> {
   })
 }
 
+function nativeWebEntryToken(ctx: WebServices): string | undefined {
+  const root = 'http://127.0.0.1/'
+  const entries: unknown[] = []
+  const connection = data(ctx.get?.('connection'))
+  // DSH RC exposes authenticatedUrl on the connection; alpha exposes the
+  // standard Web entry URL event. Neither flow alters host authentication.
+  if (typeof connection.authenticatedUrl === 'function') entries.push({ url: connection.authenticatedUrl.call(connection, root) })
+  else ctx.emit?.(ctx.webServer, 'webserver/entry-url', root, entries)
+  for (const entry of entries) {
+    const href = data(entry).url
+    if (typeof href !== 'string') continue
+    try {
+      const url = new URL(href)
+      const values = url.searchParams.getAll('token')
+      if (url.origin === 'http://127.0.0.1' && url.pathname === '/' && values.length === 1 &&
+        /^[A-Za-z0-9_-]{32,128}$/.test(values[0] ?? '')) return values[0]
+    } catch { /* Other entry providers need not return an HTTP URL. */ }
+  }
+}
+
 export function announceManaged(ctx: WebServices): () => void {
   const onMessage = (message: unknown) => {
     if (data(message).type === 'stop') scheduleGracefulExit()
@@ -57,7 +78,9 @@ export function announceManaged(ctx: WebServices): () => void {
     if (typeof loaded.await !== 'function') throw new Error('DSH startup status is not available')
     await loaded.await.call(loaded)
     if (process.connected && Number.isInteger(ctx.webServer.port)) {
-      process.send?.({ type: 'started', port: ctx.webServer.port, host: ctx.webServer.host })
+      let localEntryToken: string | undefined
+      try { localEntryToken = nativeWebEntryToken(ctx) } catch { /* Native login remains available. */ }
+      process.send?.({ type: 'started', port: ctx.webServer.port, host: ctx.webServer.host, localEntryToken })
     }
   }
   // Do not hold up Cordis activation while waiting for the complete graph.

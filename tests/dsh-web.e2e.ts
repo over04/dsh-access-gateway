@@ -145,7 +145,18 @@ if (count >= 2) {
     const page = await browser.newPage({ ...(process.env.DSH_RESTART_MOBILE === '1'
       ? devices['iPhone 15'] : { viewport: { width: 1280, height: 820 } }), locale: 'en-US' })
     page.on('console', message => { if (message.type() === 'error') console.log('browser:', message.text()) })
-    await page.goto(url)
+    if (!edge && bind === '127.0.0.1') {
+      const navigation = { 'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' }
+      const rejected = await fetch(entry, { headers: { ...navigation, 'X-Forwarded-For': '192.0.2.10' }, redirect: 'manual' })
+      assert.equal(rejected.status, 401, 'Proxy-shaped requests keep DSH authentication')
+      assert.equal(rejected.headers.has('Set-Cookie'), false)
+      const exchange = await fetch(entry, { headers: navigation, redirect: 'manual' })
+      assert.equal(exchange.status, 303, 'A fresh direct loopback browser navigation gets native sign-in')
+      assert.equal(exchange.headers.get('Location'), '/')
+      assert.ok(exchange.headers.getSetCookie().some(cookie => /HttpOnly/i.test(cookie)))
+      await page.goto(entry)
+      assert.equal(new URL(page.url()).searchParams.has('token'), false)
+    } else await page.goto(url)
     const onboarding = page.getByRole('button', { name: 'Continue', exact: true })
     const editor = page.locator('[data-composer-input][contenteditable="true"]:visible').first()
     await onboarding.or(editor).first().waitFor({ timeout: 30_000 })

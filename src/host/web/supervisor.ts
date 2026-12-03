@@ -12,6 +12,7 @@ import { appearance, cookieName, data, internalTokenEnv, launchArgs, progressPat
 import { mobileHandler } from '../gateway/mobile.js'
 import { callSessionRelay, health, proxy, upgrade, type Backend } from './proxy.js'
 import { progressPage } from './page.js'
+import { directLoopbackEntry } from '../security.js'
 
 const random = () => randomBytes(32).toString('hex')
 const seconds = (n: number) => n * 1000
@@ -90,7 +91,7 @@ async function supervise(config: Launch) {
       }
       return
     }
-    if (backend) proxy(backend, req, res)
+    if (backend) proxy(backend, req, res, directLoopbackEntry(req, config.host, config.port, Boolean(tls)))
     else {
       res.writeHead(503, { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '1' })
       res.end('DSH is starting or restarting.')
@@ -152,7 +153,9 @@ async function supervise(config: Launch) {
         const x = data(message)
         if (x.type !== 'started' || x.host !== '127.0.0.1' || typeof x.port !== 'number' ||
             !Number.isInteger(x.port) || x.port < 1 || x.port > 65535) return
-        settle(undefined, { port: x.port, token, ...(tls ? { cert: tls.cert } : {}) })
+        settle(undefined, { port: x.port, token, ...(tls ? { cert: tls.cert } : {}),
+          ...(typeof x.localEntryToken === 'string' && /^[A-Za-z0-9_-]{32,128}$/.test(x.localEntryToken)
+            ? { localEntryToken: x.localEntryToken } : {}) })
       }
       function settle(error?: Error, endpoint?: Backend) {
         clearTimeout(timer)
