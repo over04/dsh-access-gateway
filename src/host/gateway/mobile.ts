@@ -2,12 +2,13 @@ import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
+import type { GatewayPreferences } from '../../shared/gateway-config.js'
 import { data } from '../web/protocol.js'
-import { DeviceBindings, type Device } from './bindings.js'
+import { DeviceBindings } from './bindings.js'
 import { DevicePush } from './push.js'
 import { mobileManifest, mobilePage, mobilePrefix } from './mobile-page.js'
 import { json, readBody, readBodyText } from './owners.js'
-import { canonicalAuthority, permitsHost, SettingsStore, UnusableSettings } from './settings.js'
+import { canonicalAuthority, permitsHost, SettingsStore, UnusableSettings, type StoredSettings } from './settings.js'
 
 const cookieName='dsh_gateway_native', legacyName='dsh_gateway_device'
 function cookie(req: IncomingMessage, name: string): string | undefined {
@@ -33,8 +34,13 @@ export function mobileHandler(directory: string) {
   const store=new SettingsStore(join(directory,'sharing.json'))
   const devices=new DeviceBindings(directory)
   const push=new DevicePush(directory)
-  async function allowed(req: IncomingMessage): Promise<boolean> {
-    return permitsHost(req.headers.host,(await store.load()).preferences)
+  let reading: Promise<StoredSettings> | undefined
+  async function allowed(req: IncomingMessage, preferences?: GatewayPreferences): Promise<boolean> {
+    if (!preferences) {
+      reading ??= store.load().finally(() => { reading = undefined })
+      preferences = (await reading).preferences
+    }
+    return permitsHost(req.headers.host, preferences)
   }
   function browserOrigin(req: IncomingMessage) {
     const host=canonicalAuthority(req.headers.host ?? '')
@@ -48,12 +54,12 @@ export function mobileHandler(directory: string) {
     if (site!==undefined && site!=='same-origin' && site!=='none') return false
     return req.headers.origin === undefined || readOrigin(req.headers.origin,canonicalAuthority(req.headers.host ?? '')?.hostname ?? '')!==undefined
   }
-  async function authorize(req: IncomingMessage, legacy=false): Promise<{device:Device;token:string;secure:boolean}|undefined> {
+  async function authorize(req: IncomingMessage, legacy=false): Promise<{id:string;token:string;secure:boolean}|undefined> {
     const host=canonicalAuthority(req.headers.host ?? '')
     const token=cookie(req,cookieName) ?? (legacy?cookie(req,legacyName):undefined)
     if (!token || !host) return
     const device=await devices.admitHost(token,host.hostname)
-    if(device)return {device,token,secure:URL.parse(device.origin)?.protocol==='https:'}
+    if(device)return { ...device, token }
   }
   async function handle(req: IncomingMessage,res: ServerResponse) {
     try {
@@ -105,14 +111,14 @@ export function mobileHandler(directory: string) {
         json(res,200,{key:await push.publicKey()});return
       }
       if (req.method==='POST' && path==='push') {
-        if (!paired.secure || !await push.subscribe(paired.device.id,await readBody(req))) {
+        if (!paired.secure || !await push.subscribe(paired.id,await readBody(req))) {
           json(res,400,{error:'invalid-subscription'});return
         }
         json(res,200,{enabled:true});return
       }
       if (req.method==='POST' && path==='push-off') {
         await readBody(req)
-        await push.unsubscribe(paired.device.id);json(res,200,{enabled:false});return
+        await push.unsubscribe(paired.id);json(res,200,{enabled:false});return
       }
       json(res,404,{error:'not-found'})
     } catch(error) {

@@ -10,7 +10,8 @@ function webEndpoint(path: string): string {
   return target.origin === location.origin ? target.pathname : path
 }
 const marker = 'data-dsh-access-gateway'
-const triggerSelector = 'button[data-signed-out][aria-haspopup="menu"][aria-expanded="true"]'
+const triggerButton = 'button[data-signed-out][aria-haspopup="menu"]'
+const triggerSelector = `${triggerButton}[aria-expanded="true"]`
 const menuRows = 'button[role="menuitem"]'
 function nativeRows(menu: HTMLElement): HTMLButtonElement[] {
   return [...menu.querySelectorAll<HTMLButtonElement>(menuRows)]
@@ -59,11 +60,11 @@ function mount(): () => void {
   let frame = 0
   let row: HTMLButtonElement | null = null
   let currentDialog: HTMLDialogElement | null = null
+  let style: HTMLStyleElement | undefined
+  let menuOpen = false
+  let probed = false
   let available = false
   let isDesktop = false
-  const style = document.createElement('style')
-  style.textContent = dialogCss
-  document.head.append(style)
 
   const disposeRow = () => {
     if (row?.parentElement?.hasAttribute(marker)) row.parentElement.remove()
@@ -72,6 +73,11 @@ function mount(): () => void {
   }
   const makeDialog = (trigger: HTMLButtonElement) => {
     if (currentDialog || controller.signal.aborted) return
+    if (!style) {
+      style = document.createElement('style')
+      style.textContent = dialogCss
+      document.head.append(style)
+    }
     const t = strings()
     const dialog = document.createElement('dialog')
     currentDialog = dialog
@@ -153,6 +159,13 @@ function mount(): () => void {
   const reconcile = () => {
     const triggers = [...document.querySelectorAll<HTMLButtonElement>(triggerSelector)]
       .filter(button => button.getClientRects().length > 0)
+    menuOpen = triggers.length === 1
+    if (!probed && menuOpen) {
+      probed = true
+      void fetch(webEndpoint(endpoint), { cache: 'no-store', credentials: 'same-origin', signal: controller.signal })
+        .then(response => response.ok ? response.json() : null)
+        .then(value => { const status = jsonRecord(value); available = status.supported === true; isDesktop = status.desktop === true; queue() }).catch(() => {})
+    }
     if (!available || triggers.length !== 1) { disposeRow(); return }
     const trigger = triggers[0]!
     const candidates = [...document.querySelectorAll<HTMLElement>('[role="menu"][data-anchor-side="top"]')]
@@ -209,22 +222,25 @@ function mount(): () => void {
   const queue = () => {
     if (!frame) frame = requestAnimationFrame(() => { frame = 0; reconcile() })
   }
+  const menuElements = `${triggerButton}, [role="menu"]`
   const observer = new MutationObserver(records => {
-    if (records.some(record => record.type === 'attributes' || [...record.addedNodes, ...record.removedNodes]
-      .some(node => node instanceof Element && (
-        node.matches(triggerSelector + ', [role="menu"]') || node.querySelector(triggerSelector + ', [role="menu"]'))))) queue()
+    const changed = records.some(record => {
+      if (record.type === 'attributes') return record.target instanceof Element && record.target.matches(triggerButton)
+      if (!menuOpen) return false
+      return [...record.addedNodes, ...record.removedNodes].some(node =>
+        node instanceof Element && (node.matches(menuElements) || node.querySelector(menuElements)))
+    })
+    if (changed) queue()
   })
-  observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-expanded', 'lang'] })
-  void fetch(webEndpoint(endpoint), { cache: 'no-store', credentials: 'same-origin', signal: controller.signal })
-    .then(response => response.ok ? response.json() : null)
-    .then(value => { const status = jsonRecord(value); available = status.supported === true; isDesktop = status.desktop === true; queue() }).catch(() => {})
+  observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-expanded'] })
+  queue()
   return () => {
     controller.abort()
     observer.disconnect()
     if (frame) cancelAnimationFrame(frame)
     disposeRow()
     currentDialog?.remove()
-    style.remove()
+    style?.remove()
   }
 }
 

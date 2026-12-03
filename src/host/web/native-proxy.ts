@@ -2,9 +2,19 @@ import { request, type IncomingHttpHeaders, type IncomingMessage, type ServerRes
 import type { Duplex } from 'node:stream'
 import type { ListenerBackend } from '../gateway/listener-state.js'
 import { gatewayDelegationHeader, isGatewayManagement } from '../gateway/management-transport.js'
+import { makeStaticAssets } from './static-assets.js'
 
 const hopByHop = new Set(['connection','keep-alive','proxy-authenticate','proxy-authorization','te','trailer','transfer-encoding','upgrade'])
 const management = /^\/api\/dsh-access-gateway(?:[/?]|$)/
+
+function responseHeaders(upstream: IncomingHttpHeaders): IncomingHttpHeaders {
+  const headers: IncomingHttpHeaders = {}
+  for (const [key, value] of Object.entries(upstream)) {
+    if (!hopByHop.has(key) && key !== 'set-cookie' && !key.startsWith('access-control-')) headers[key] = value
+  }
+  return headers
+}
+
 export function nativePath(raw: string): string | undefined {
   if (!raw.startsWith('/') || raw.startsWith('//') || /[\\\r\n]/.test(raw)) return
   const url = new URL(raw, 'http://dsh-gateway.invalid')
@@ -47,6 +57,18 @@ export function makeNativeProxy() {
     try { return await result } finally { if (exchange?.result===result) exchange=undefined }
   }
 
+  const staticAssets = makeStaticAssets(async (backend, path, signal) => {
+    const cookie = await upstreamCookie(backend)
+    signal.throwIfAborted()
+    return new Promise((resolve, reject) => {
+      const up = request({ host: '127.0.0.1', port: backend.port, path, signal,
+        headers: { cookie, accept: '*/*', 'accept-encoding': 'identity' } }, resolve)
+      up.setTimeout(8000, () => up.destroy(new Error('Static resource warmup timed out')))
+      up.on('error', reject)
+      up.end()
+    })
+  }, responseHeaders)
+
   function upstreamHeaders(req: IncomingMessage, backend: ListenerBackend, cookie: string, ws: boolean, path: string): IncomingHttpHeaders {
     const headers: IncomingHttpHeaders = {}
     for (const [key,value] of Object.entries(req.headers)) {
@@ -69,14 +91,14 @@ export function makeNativeProxy() {
   }
 
   return {
+    setBackend: staticAssets.setBackend,
     async http(req: IncomingMessage, res: ServerResponse, backend: ListenerBackend, path: string): Promise<void> {
+      if (staticAssets.serve(req, res, backend, path)) return
       const cookie = await upstreamCookie(backend)
       const up = request({host:'127.0.0.1',port:backend.port,method:req.method,path,
         headers:upstreamHeaders(req,backend,cookie,false,path)}, reply => {
-        const headers: IncomingHttpHeaders = {}
-        for (const [key,value] of Object.entries(reply.headers)) {
-          if (!hopByHop.has(key) && key !== 'set-cookie' && !key.startsWith('access-control-')) headers[key]=value
-        }
+        const headers = responseHeaders(reply.headers)
+        staticAssets.observe(req, reply, backend, path, headers)
         if (typeof headers.location === 'string') {
           const root = 'http://127.0.0.1:' + backend.port
           const target = URL.parse(headers.location, root)

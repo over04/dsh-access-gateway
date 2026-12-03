@@ -97,6 +97,7 @@ async function serve(directory: string) {
     if (ended) return
     ended = true
     clearInterval(timer)
+    proxy.setBackend(undefined)
     for (const socket of links.keys()) socket.destroy()
     server.close()
     server.closeAllConnections()
@@ -108,10 +109,12 @@ async function serve(directory: string) {
       const prefs = (await store.load()).preferences
       if (!prefs.sharing || binding(prefs) !== address) { end(); return }
       const current = await readListener<ListenerBackend>(directory, backendFile)
+      if (ended) return
       backend = liveBackend(current)
+      proxy.setBackend(backend)
       transition = await readListener<ListenerTransition>(directory, transitionFile)
       for (const [socket, request] of links) {
-        if (!await bridge.allowed(request) || !await bridge.authorize(request)) socket.destroy()
+        if (!await bridge.allowed(request, prefs) || !await bridge.authorize(request)) socket.destroy()
       }
       if (!backend && !transition) { end(); return }
       await storeListener(directory, listenerFile, { pid: process.pid, instance, binding: address, timestamp: Date.now() })

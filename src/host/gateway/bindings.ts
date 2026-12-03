@@ -81,13 +81,13 @@ export class DeviceBindings {
     return this.#publicDevice(saved)
   }
 
-  async admitHost(token: string, hostname: string): Promise<Device | undefined> {
+  async admitHost(token: string, hostname: string): Promise<{ id: string; secure: boolean } | undefined> {
     if (!valid(token)) return
     const saved = await readJson<StoredDevice>(join(this.#devices(), digest(token) + '.json'))
     if (!saved) return
     const registered = URL.parse(saved.origin)
     if (!registered || canonicalAuthority(registered.host)?.hostname !== hostname) return
-    return this.#publicDevice(saved)
+    return { id: saved.id, secure: registered.protocol === 'https:' }
   }
 
   async bind(token: string, origin: string, session: BoundSession): Promise<void> {
