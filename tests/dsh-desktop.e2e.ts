@@ -64,13 +64,12 @@ async function livePage(browser: Browser): Promise<{ page: Page; status: Install
       // Fresh workspaces may show the official welcome window. No account is used.
       const skip = p.getByRole('button', { name: /Set up later|稍后设置|稍后配置/i })
       if (await skip.first().isVisible()) { await skip.first().click(); continue }
-      if (p.url().startsWith('dsh-app://shell/')) {
+      if (p.url().startsWith('dsh-app://shell/') || (p.url().startsWith('file:') && p.url().endsWith('/welcome.html'))) {
         const apiKey = p.getByRole('button', { name: /^(Add API Key|添加 API Key|添加 API 密钥)$/i })
         if (await apiKey.first().isVisible()) await apiKey.first().click()
         continue
       }
       if (!p.url().startsWith('dsh-app://app/')) continue
-      if (!(await p.locator('button[data-signed-out][aria-haspopup="menu"]:visible').count())) continue
       const status = await p.evaluate(async path => {
         const response = await fetch(path, { cache: 'no-store', credentials: 'same-origin' })
         return { status: await response.json().catch(() => ({})), http: response.status }
