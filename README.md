@@ -3,7 +3,7 @@
 [![Web 测试](https://img.shields.io/badge/Web-Windows%20%7C%20macOS%20%7C%20Linux-4078a0)](docs/dev/compatibility.md)
 [![Git 预览](https://img.shields.io/badge/Git-预览通道-5865a3)](https://github.com/over04/plugin-index)
 
-在 DSH「插件 → DSH 访问网关」设置共享。Web 沿用原入口，Desktop 可单独设置端口。
+在 DSH「插件 → DSH 访问网关」设置共享。Web 保留启动地址，浏览器在本机直接打开 `127.0.0.1` 无需手动验证。Desktop 可单独设置共享端口。
 
 | 功能 | 说明与实拍 |
 | --- | --- |
@@ -17,7 +17,7 @@
 在 DSH「插件 → 发现」选择「DSH 访问网关」的预览版。也可通过 Git 安装：
 
 ```text
-git+https://github.com/over04/dsh-access-gateway.git#c8d3bd96d982417f71a2f2b44255e33e14d67d28
+git+https://github.com/over04/dsh-access-gateway.git#e9b4eadddcf427e3ec05f11c8265e8e189c1b68e
 ```
 
 从旧重启插件切换时，先禁用或卸载旧插件。

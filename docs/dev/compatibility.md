@@ -1,5 +1,19 @@
 # 兼容性报告
 
+## 本机访问（0.1.0-dev.2）
+
+在未登录的浏览器中直接打开 `127.0.0.1`，验证进入 DSH、设置可用和重启恢复；带反向代理标记的请求仍需要原有验证。
+
+| 运行方式 | 结果 |
+| --- | --- |
+| Desktop · Windows | 未改动，沿用上一版通过记录 |
+| Desktop · macOS | 未改动，沿用上一版通过记录 |
+| Web · Windows | RC.5、alpha.3 通过 |
+| Web · macOS | RC.5、alpha.3 通过 |
+| Web · Linux | RC.5、alpha.3 通过 |
+
+[GitHub Actions](https://github.com/over04/dsh-access-gateway/actions/runs/47070338404)
+
 ## DSH 访问网关
 
 | 运行方式 | DSH 版本 | 验证记录 |
