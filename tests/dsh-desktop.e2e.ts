@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, execFileSync, spawnSync } from 'node:child_process'
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { access, mkdtemp, mkdir, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -92,6 +92,39 @@ test('signed official Desktop: real application and Host restart', { timeout: 24
   try {
     await mkdir(env.DSH_HOME, { recursive: true })
     await mkdir(userData, { recursive: true })
+    const port = await freePort()
+    const launchArgs = ['--remote-debugging-port=' + port, '--remote-debugging-address=127.0.0.1',
+      '--user-data-dir=' + userData, '--lang=en-US']
+    const bootstrap = spawn(bin, launchArgs, { env, stdio: 'ignore' })
+    bootstrap.on('error', error => console.error('Official Desktop profile initialization error:', error.message))
+    assert.ok(bootstrap.pid, 'Official Desktop bootstrap app launched')
+    const bootstrapPid = bootstrap.pid
+    testPids.add(bootstrapPid)
+    const bootPids = await waitFor('profile initialized by official Desktop', async () => {
+      await access(join(env.DSH_HOME, 'profiles', 'desktop', 'package.json'))
+      return hostPids(bootstrapPid)
+    })
+    testPids.add(bootPids.host)
+    console.log('Initial Desktop profile', bootPids)
+    const initial = await attach(port)
+    try {
+      const browserSession = await initial.newBrowserCDPSession()
+      await browserSession.send('Browser.close').catch(() => {})
+    } catch {}
+    try {
+      await waitFor('first Desktop process to quit', async () =>
+        bootstrap.exitCode !== null || bootstrap.signalCode !== null ? true : undefined, 8_000)
+    } catch {
+      // Test profile only: this cleanup is not the restart under test.
+      for (const pid of [bootPids.host, bootPids.app]) {
+        try { process.kill(pid, 'SIGTERM') } catch {}
+      }
+      await waitFor('isolated first Desktop and Host to exit', async () => {
+        return processes().some(row => row.pid === bootPids.app || row.pid === bootPids.host) ? undefined : true
+      }, 15_000)
+    }
+    testPids.delete(bootPids.host)
+    testPids.delete(bootPids.app)
     const installArgs = ['plugin', '--profile', 'desktop', 'add', spec]
     if (process.platform === 'win32') {
       assert.ok(!/["&|<>%!^\r\n]/.test(cli + spec), 'Fixture paths must be shell-safe')
@@ -100,9 +133,7 @@ test('signed official Desktop: real application and Host restart', { timeout: 24
       if (result.error) throw result.error
       assert.equal(result.status, 0, 'Packaged Windows Desktop CLI install')
     } else execFileSync(cli, installArgs, { env, stdio: 'inherit', timeout: 90_000 })
-    const port = await freePort()
-    const app = spawn(bin, ['--remote-debugging-port=' + port, '--remote-debugging-address=127.0.0.1',
-      '--user-data-dir=' + userData, '--lang=en-US'], { env, stdio: 'ignore' })
+    const app = spawn(bin, launchArgs, { env, stdio: 'ignore' })
     app.on('error', error => { console.error('Official Desktop launch failed:', error.message) })
     assert.ok(app.pid, 'Official Desktop process launched')
     const appPid = app.pid
