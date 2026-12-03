@@ -24,6 +24,8 @@ jobs:
         with:
           node-version: 24.22.3
           cache: npm
+      - name: Install pnpm for DSH plugin management
+        run: npm install --global pnpm@11.25.0 && pnpm --version
       - run: npm ci
       - run: npm test
       - run: git diff --exit-code -- lib
