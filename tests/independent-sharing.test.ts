@@ -68,7 +68,9 @@ test('an independent HTTP listener requires pairing even on localhost and closes
       status=await fetch(page+'state').catch(()=>null)
       if(!status)await sleep(100)
     }
-    assert.equal(status?.status,401,'localhost is not preauthenticated')
+    assert.equal(status?.status,403,'localhost is not exempt from the allowed host list')
+    await store.save(1,{sharing:true,port,allowedHosts:['127.0.0.1','pair.example.test']})
+    assert.equal((await fetch(page+'state')).status,401,'allowed localhost still needs pairing')
     const devices=new DeviceBindings(root)
     const code=await devices.issue()
     const headers={Origin:origin,'X-DSH-Gateway-Intent':'1','Content-Type':'application/json'}
@@ -89,9 +91,19 @@ test('an independent HTTP listener requires pairing even on localhost and closes
     const revoked = await fetch(page+'state',{headers:{...renewHeader,Cookie:cookie}})
     assert.equal(revoked.status,401)
     assert.equal(revoked.headers.getSetCookie().length,0)
-    const cleartextProxy = await rawCall(page+'pair',{ Host:'pair.example.test', Origin:'http://pair.example.test',
-      'X-Forwarded-Proto':'http','X-DSH-Gateway-Intent':'1','Content-Type':'application/json' },'{}')
-    assert.deepEqual(JSON.parse(cleartextProxy.text),{error:'insecure-remote-access'})
+    const cleartext = 'http://pair.example.test:8443'
+    const forwardedHttp = {Host:'pair.example.test:3443', Origin:cleartext, 'X-Forwarded-Proto':'http',
+      'Content-Type':'application/json','Sec-Fetch-Site':'same-origin'}
+    const cleartextCode = await devices.issue()
+    const input = JSON.stringify({invitation:cleartextCode.invitation,name:'Reverse-proxy device'})
+    const crossSite = await rawCall(page+'pair',{...forwardedHttp,'Sec-Fetch-Site':'cross-site'},input)
+    assert.equal(crossSite.status,403)
+    const cleartextProxy = await rawCall(page+'pair',forwardedHttp,input)
+    assert.equal(cleartextProxy.status,200,cleartextProxy.text)
+    const proxiedCookie = cleartextProxy.headers['set-cookie']![0]!.split(';')[0]!
+    assert.doesNotMatch(cleartextProxy.headers['set-cookie']![0]!, /; Secure/)
+    assert.equal((await rawCall(page+'state',{Host:forwardedHttp.Host,Cookie:proxiedCookie,
+      'X-DSH-Gateway-Origin':cleartext})).status,200)
     // Model HTTPS termination at an existing reverse proxy: backend remains HTTP,
     // but the browser origin and allowed Host stay on the external HTTPS name.
     const external = 'https://pair.example.test:444'
@@ -107,7 +119,7 @@ test('an independent HTTP listener requires pairing even on localhost and closes
     assert.equal((await rawCall(page+'pair',forwarded,body)).status,403)
     assert.match(remote.headers['set-cookie']?.[0] ?? '',/Secure/)
     const remoteCookie=remote.headers['set-cookie']![0]!.split(';')[0]!
-    assert.equal((await rawCall(page+'state',{Host:'pair.example.test:444',Cookie:remoteCookie})).status,200)
+    assert.equal((await rawCall(page+'state',{Host:'pair.example.test:444','X-Forwarded-Proto':'https',Cookie:remoteCookie})).status,200)
     assert.equal((await rawCall(page+'state',{Host:'pair.example.test',Cookie:remoteCookie})).status,401)
     assert.equal((await rawCall(page+'state',{Host:'other.example.test',Cookie:remoteCookie})).status,403)
     assert.equal((await fetch(page+'state',{headers:{Cookie:remoteCookie}})).status,401)

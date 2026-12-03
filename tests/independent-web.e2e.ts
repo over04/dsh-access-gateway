@@ -59,7 +59,7 @@ test('stock Web stays on its original HTTP listener; explicit sharing uses a sec
     assert.equal(settings.nativePort,native)
     assert.equal(settings.preferences.sharing,false)
     assert.equal(await fetch(sharedOrigin).then(()=>false).catch(()=>true),true)
-    const enabled=await set({revision:settings.revision,preferences:{sharing:true,port:shared,allowedHosts:['pair.example.test:443']}})
+    const enabled=await set({revision:settings.revision,preferences:{sharing:true,port:shared,allowedHosts:['127.0.0.1','pair.example.test']}})
     assert.equal(enabled.status,200,await enabled.clone().text())
     const code=await set({action:'pair-code'})
     assert.equal(code.status,200,await code.clone().text())

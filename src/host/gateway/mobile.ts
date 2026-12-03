@@ -7,7 +7,6 @@ import { DeviceBindings, type BoundSession, type Device } from './bindings.js'
 import { DevicePush } from './push.js'
 import { mobileManifest, mobilePage, mobilePrefix } from './mobile-page.js'
 import { json, readBody } from './owners.js'
-import { directHttpScope } from './access-transport.js'
 import { canonicalAuthority, permitsHost, SettingsStore, UnusableSettings } from './settings.js'
 
 export interface MobileRelay {
@@ -18,16 +17,13 @@ const cookie = 'dsh_gateway_device'
 function readCookie(header: string | undefined): string | undefined {
   return header?.split(';').map(v => v.trim()).find(v => v.startsWith(cookie + '='))?.slice(cookie.length + 1)
 }
-function sameOrigin(req: IncomingMessage): URL | undefined {
-  const host = req.headers.host
-  const origin = req.headers.origin
-  if (!host || !origin || typeof origin !== 'string' || req.headers['x-dsh-gateway-intent'] !== '1' ||
-      req.headers['sec-fetch-site'] !== undefined && req.headers['sec-fetch-site'] !== 'same-origin') return
+function readBrowserOrigin(value: string | string[] | undefined, expectedHost: string): URL | undefined {
+  if (typeof value !== 'string') return
   try {
-    const url = new URL(origin)
-    if (!['http:', 'https:'].includes(url.protocol) || url.origin !== origin ||
-        url.host !== new URL(url.protocol + '//' + host).host) return
-    return url
+    const url = new URL(value)
+    if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password &&
+        url.pathname === '/' && !url.search && !url.hash &&
+        canonicalAuthority(url.host)?.hostname === expectedHost) return url
   } catch { return }
 }
 function externalPath(raw: unknown): string {
@@ -52,9 +48,7 @@ export function mobileHandler(directory: string, relay: MobileRelay) {
     const path = (req.url ?? '').split('?')[0]!.slice(mobilePrefix.length)
     const { preferences } = await store.load()
     const name = canonicalAuthority(req.headers.host ?? '')?.hostname
-    const directHttp = directHttpScope(name, req.headers, req.socket)
-    if (!preferences.sharing || (directHttp !== 'loopback' && !permitsHost(req.headers.host, preferences)) ||
-        req.headers['sec-fetch-site'] === 'cross-site') {
+    if (!preferences.sharing || !name || !permitsHost(req.headers.host, preferences)) {
       json(res, 403, { error: 'address-not-allowed' }); return
     }
     if (req.method === 'GET') {
@@ -76,15 +70,23 @@ export function mobileHandler(directory: string, relay: MobileRelay) {
         res.end(contents); return
       }
     }
-    let origin: URL | undefined
+    const site = req.headers['sec-fetch-site']
+    const declared = req.headers['x-dsh-gateway-origin']
+    const supplied = readBrowserOrigin(declared, name)
+    const fromOriginHeader = readBrowserOrigin(req.headers.origin, name)
+    const fallbackScheme = req.headers['x-forwarded-proto'] === 'https' ? 'https://' : 'http://'
+    const origin = supplied ?? fromOriginHeader ?? new URL(fallbackScheme + req.headers.host)
     if (req.method === 'POST') {
-      origin = sameOrigin(req)
-      if (!origin) { json(res, 403, { error: 'same-origin-required' }); return }
-      if (origin.protocol === 'http:' && !directHttp) {
-        json(res, 403, { error: 'insecure-remote-access' }); return
+      // Prevent cross-site form submissions without coupling the browser port
+      // or protocol to the reverse proxy's upstream connection.
+      const contentType = req.headers['content-type']?.split(';')[0]?.trim()
+      if (contentType !== 'application/json' ||
+          (site !== undefined && site !== 'same-origin') ||
+          (req.headers.origin !== undefined && !fromOriginHeader && !supplied)) {
+        json(res, 403, { error: 'invalid-pairing-request' }); return
       }
     }
-    if (req.method === 'POST' && path === 'pair' && origin) {
+    if (req.method === 'POST' && path === 'pair') {
       if (Date.now() > nextReset) { nextReset = Date.now() + 60_000; pairAttempts = 0 }
       if (++pairAttempts > 40) { json(res, 429, { error: 'try-later' }); return }
       const input = data(await readBody(req))
@@ -95,8 +97,7 @@ export function mobileHandler(directory: string, relay: MobileRelay) {
       json(res, 200, { session: pair.device.session }); return
     }
     const secret = readCookie(req.headers.cookie)
-    const scheme = directHttp ? 'http://' : 'https://'
-    const requestOrigin = origin?.origin ?? new URL(scheme + req.headers.host).origin
+    const requestOrigin = origin.origin
     const device = await devices.admit(secret, requestOrigin)
     if (!device || !secret) { json(res, 401, { error: 'pairing-required' }); return }
     if (req.method === 'GET' && path === 'sessions') {
@@ -116,7 +117,7 @@ export function mobileHandler(directory: string, relay: MobileRelay) {
       json(res, 200, { key: await push.publicKey() }); return
     }
     if (req.method === 'POST' && path === 'push') {
-      if (origin?.protocol !== 'https:' || !await push.subscribe(device.id, await readBody(req))) {
+      if (origin.protocol !== 'https:' || !await push.subscribe(device.id, await readBody(req))) {
         json(res, 400, { error: 'invalid-subscription' }); return
       }
       json(res, 200, { enabled: true }); return

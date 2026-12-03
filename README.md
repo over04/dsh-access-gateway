@@ -14,20 +14,24 @@
 
 | 功能 | 说明与实拍 |
 | :--- | :--- |
-| **网页共享** | 在「插件 → DSH 访问网关」开启共享，设置独立监听端口和允许访问的域名或 IP。局域网直连支持 HTTP。 |
+| **网页共享** | 在「插件 → DSH 访问网关」开启共享，设置独立监听端口和允许访问的域名或 IP。允许的主机可通过 HTTP 或 HTTPS 使用。 |
 | **设备配对** | 在设置页统一生成配对码，可在任一允许的共享地址使用。已配对设备不按时间到期，可单独撤销。 |
 | **会话与通知** | 设备配对后可选择会话、发送消息，也可将网页添加到主屏幕。浏览器支持时，可在 HTTPS 下单独开启通知。 |
 | **重启** | 在 DSH 左下角点击「更多 → 重启」，弹窗二次确认后重启当前 Web 进程或 Desktop 应用。<br><a href="docs/screenshots/web-restart.webp"><img src="docs/screenshots/web-restart.webp" alt="DSH Web 的重启菜单和确认弹窗" width="360"></a> |
 
 ## Git 安装
 
-**Web：**在终端安装预览版 `0.1.0-dev.8`：
+### Web
+
+在终端安装预览版 `0.1.0-dev.8`：
 
 ```sh
 dsh plugin --profile web add 'git+https://github.com/over04/dsh-access-gateway.git#9add98fd6e075cfc256c3d98dc8fae375ca81181'
 ```
 
-**Desktop：**添加 [DSH 插件索引](https://github.com/over04/plugin-index)，在「插件 → 发现」中安装「DSH 访问网关」预览版。
+### Desktop
+
+添加 [DSH 插件索引](https://github.com/over04/plugin-index)，在「插件 → 发现」中安装「DSH 访问网关」预览版。
 
 [共享设置](https://github.com/over04/dsh-access-gateway/blob/dev/docs/dev/web-operation.md) · [兼容性报告](https://github.com/over04/dsh-access-gateway/blob/dev/docs/dev/compatibility.md) · [开发文档](https://github.com/over04/dsh-access-gateway/blob/dev/docs/dev/README.md)
 

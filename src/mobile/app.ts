@@ -39,18 +39,16 @@ let installPrompt: (Event & { prompt(): Promise<unknown> }) | undefined
 function local(path: string): URL { return new URL(path, base) }
 function message(text: string) { note.textContent = text }
 function key() { return globalThis.crypto?.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('') }
-async function call(path: string, input?: object): Promise<Response> {
-  return fetch(local(path), input === undefined ? { cache: 'no-store' } : { method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-DSH-Gateway-Intent': '1', 'X-DSH-Gateway-Path': base.pathname }, body: JSON.stringify(input) })
+async function call(path: string, input?: object, renew = false): Promise<Response> {
+  const headers = { 'X-DSH-Gateway-Origin': location.origin, 'X-DSH-Gateway-Path': base.pathname }
+  return fetch(local(path), input === undefined
+    ? { cache: 'no-store', headers: renew ? { ...headers, 'X-DSH-Gateway-Renew': '1' } : headers }
+    : { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
 }
 async function poll() {
   try {
     const refreshCookie = Date.now() - cookieRefreshedAt >= 24 * 60 * 60_000
-    const response = refreshCookie
-      ? await fetch(local('state'), { cache: 'no-store', headers: {
-          'X-DSH-Gateway-Renew': '1', 'X-DSH-Gateway-Path': base.pathname,
-        } })
-      : await call('state')
+    const response = await call('state', undefined, refreshCookie)
     paired = response.ok
     if (paired && refreshCookie) cookieRefreshedAt = Date.now()
     pair.hidden = paired
@@ -148,8 +146,7 @@ pair.addEventListener('submit', event => {
         const { error }: { error?: string } = await r.json().catch(() => ({}))
         if (error === 'invalid-invitation') message('配对码无效、已过期或已使用，请重新生成。')
         else if (error === 'address-not-allowed') message('此地址未获准访问。')
-        else if (error === 'insecure-remote-access') message('局域网直连可使用 HTTP，远程访问请使用 HTTPS。')
-        else if (error === 'same-origin-required') message('请在当前网关页面完成配对。')
+        else if (error === 'invalid-pairing-request') message('配对请求格式无效，请刷新网关页面后重试。')
         else if (r.status === 429) message('配对尝试过多，请稍后重试。')
         else message('暂时无法配对，请稍后重试。')
         return
