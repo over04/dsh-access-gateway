@@ -6,7 +6,7 @@ export const mobileManifest = {
     { src: '/dsh-gateway/icon-512.png', sizes: '512x512', type: 'image/png' }],
 }
 
-export function mobilePage(nonce: string): string {
+export function mobilePage(nonce: string, invalidCode = false): string {
   return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DSH 设备配对</title><style nonce="${nonce}">
 :root{color-scheme:light dark;--surface:#fff;--label:#1f2329;--muted:#646a73;--border:#dee0e3;--primary:#4d6bfe;--primary-hover:#405de8;--error:#c93a40}
@@ -18,7 +18,7 @@ input{min-width:0;width:100%;padding:8px 11px;font-size:16px;color:var(--label);
 button{width:100%;margin-top:4px;padding:8px 12px;color:white;background:var(--primary);border:0;cursor:pointer;font-weight:600}button:hover:not(:disabled){background:var(--primary-hover)}button:disabled{opacity:.65;cursor:default}
 #notice{margin:10px 0 0;color:var(--error)}#notice:empty{display:none}
 </style><main><h1>DSH 设备配对</h1>
-<form id="pair"><label>配对码<input name="invite" required autocomplete="off" spellcheck="false"></label>
-<label>设备名<input name="name" maxlength="80" value="浏览器"></label><button>配对</button></form><p id="notice" role="status"></p>
-</main><script nonce="${nonce}" src="./app.js" defer></script></html>`
+<form id="pair" action="${mobilePrefix}pair" method="post"><label>配对码<input name="invite" required autocomplete="off" spellcheck="false"></label>
+<label>设备名<input name="name" maxlength="80" value="浏览器"></label><button>配对</button></form><p id="notice" role="status">${invalidCode ? '配对码无效、已过期或已使用。' : ''}</p>
+</main><script nonce="${nonce}" src="${mobilePrefix}app.js" defer></script></html>`
 }

@@ -6,7 +6,7 @@ import { data } from '../web/protocol.js'
 import { DeviceBindings, type Device } from './bindings.js'
 import { DevicePush } from './push.js'
 import { mobileManifest, mobilePage, mobilePrefix } from './mobile-page.js'
-import { json, readBody } from './owners.js'
+import { json, readBody, readBodyText } from './owners.js'
 import { canonicalAuthority, permitsHost, SettingsStore, UnusableSettings } from './settings.js'
 
 const cookieName='dsh_gateway_native', legacyName='dsh_gateway_device'
@@ -22,6 +22,12 @@ function readOrigin(raw: unknown, hostname: string): URL | undefined {
 }
 function setDeviceCookie(res: ServerResponse, token: string, secure: boolean) {
   res.setHeader('Set-Cookie',`${cookieName}=${token}; HttpOnly; SameSite=Strict; Max-Age=34560000; Path=/${secure ? '; Secure' : ''}`)
+}
+function renderPairing(res: ServerResponse, status: number, invalidCode = false): void {
+    const nonce=randomBytes(24).toString('base64url')
+    res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+      'Referrer-Policy':'same-origin','Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}' 'self'; style-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'`})
+    res.end(mobilePage(nonce, invalidCode))
 }
 export function mobileHandler(directory: string) {
   const store=new SettingsStore(join(directory,'sharing.json'))
@@ -60,10 +66,7 @@ export function mobileHandler(directory: string) {
             setDeviceCookie(res,paired.token,paired.secure)
             res.writeHead(303,{Location:'/', 'Cache-Control':'no-store'});res.end();return
           }
-          const nonce=randomBytes(24).toString('base64url')
-          res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
-            'Referrer-Policy':'no-referrer','Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}' 'self'; style-src 'nonce-${nonce}'; connect-src 'self'; frame-ancestors 'none'`})
-          res.end(mobilePage(nonce));return
+          renderPairing(res, 200);return
         }
         const isInstallAsset=path==='manifest.webmanifest' || ['worker.js','icon-192.png','icon-512.png'].includes(path)
         if (isInstallAsset && !await authorize(req)) {json(res,401,{error:'pairing-required'});return}
@@ -77,11 +80,19 @@ export function mobileHandler(directory: string) {
       }
       if (req.method==='POST' && !samePage(req)) {json(res,403,{error:'invalid-pairing-request'});return}
       if (req.method==='POST' && path==='pair') {
-        const origin=browserOrigin(req), input=data(await readBody(req))
+        const origin=browserOrigin(req)
+        const isForm=req.headers['content-type']?.split(';')[0]?.trim()==='application/x-www-form-urlencoded'
+        const form=isForm ? new URLSearchParams(await readBodyText(req)) : undefined
+        const input=form ? {invitation:form.get('invite'),name:form.get('name')} : data(await readBody(req))
         const pair=origin && typeof input.invitation==='string' && typeof input.name==='string'
-          ? await devices.redeem(input.invitation,input.name,origin.origin):undefined
-        if (!pair || !origin) {json(res,403,{error:'invalid-invitation'});return}
+          ? await devices.redeem(input.invitation.trim(),input.name,origin.origin):undefined
+        if (!pair || !origin) {
+          if (isForm) renderPairing(res,403,true)
+          else json(res,403,{error:'invalid-invitation'})
+          return
+        }
         setDeviceCookie(res,pair.token,origin.protocol==='https:')
+        if (isForm) {res.writeHead(303,{Location:'/', 'Cache-Control':'no-store'});res.end();return}
         json(res,200,{paired:true});return
       }
       const paired=await authorize(req)

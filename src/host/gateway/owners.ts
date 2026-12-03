@@ -14,8 +14,7 @@ interface GatewayContext {
   }): () => void }
 }
 
-export async function readBody(req: IncomingMessage, limit = 12 * 1024): Promise<unknown> {
-  if (req.headers['content-type']?.split(';')[0]?.trim() !== 'application/json') throw new UnusableSettings('content-type')
+export async function readBodyText(req: IncomingMessage, limit = 12 * 1024): Promise<string> {
   let total = 0
   const chunks: Buffer[] = []
   // On an oversized request, allow the HTTP server to send a rejection rather
@@ -26,7 +25,13 @@ export async function readBody(req: IncomingMessage, limit = 12 * 1024): Promise
     if (total > limit) { req.resume(); throw new UnusableSettings('too-large') }
     chunks.push(bytes)
   }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+export async function readBody(req: IncomingMessage, limit = 12 * 1024): Promise<unknown> {
+  if (req.headers['content-type']?.split(';')[0]?.trim() !== 'application/json') throw new UnusableSettings('content-type')
+  const body = await readBodyText(req, limit)
+  try { return JSON.parse(body) }
   catch { throw new UnusableSettings('invalid-json') }
 }
 
