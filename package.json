@@ -1,6 +1,6 @@
 {
   "name": "dsh-access-gateway",
-  "version": "0.1.0",
+  "version": "0.1.0-dev.17",
   "type": "module",
   "description": "DSH 访问网关",
   "license": "MIT",
@@ -25,8 +25,13 @@
   },
   "dshTest": {
     "targets": "all",
-    "webVersions": ["0.2.2-rc.5", "0.2.3-alpha.3"],
-    "desktopVersions": ["0.2.2-rc.5"]
+    "webVersions": [
+      "0.2.2-rc.5",
+      "0.2.3-alpha.3"
+    ],
+    "desktopVersions": [
+      "0.2.2-rc.5"
+    ]
   },
   "devDependencies": {
     "@types/node": "24.13.3",
