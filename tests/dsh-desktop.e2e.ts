@@ -122,7 +122,10 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
   const env = { ...process.env, DSH_HOME: join(dir, 'dsh'), DSH_DESKTOP_USER_DATA_DIR: userData,
     DEEPSEEK_API_KEY: 'sk-test-desktop-fixture', DEEPSEEK_BASE_URL: 'http://127.0.0.1:1' }
   const spec = process.env.DSH_PLUGIN_SPEC ?? ('file:' + resolve('.'))
-  if (process.env.CI) assert.match(spec, /^git\+https:\/\/github\.com\/over04\/dsh-access-gateway\.git#[a-f0-9]{40}$/, 'Native CI must install an exact candidate hash')
+  if (process.env.CI) {
+    const prefix = 'git+https://github.com/' + process.env.GITHUB_REPOSITORY + '.git#'
+    assert.ok(spec.startsWith(prefix) && /^[a-f0-9]{40}$/.test(spec.slice(prefix.length)), 'Native CI must install an exact candidate hash')
+  }
   const testPids = new Set<number>()
   let browser: Browser | undefined
   try {
@@ -223,7 +226,7 @@ test('signed official Desktop: forced restart replaces the exact app and Host an
         return { status: reply.status, data: await reply.json() }
       }, { path: gatewaySettings, body: payload })
     }
-    if (process.env.DSH_GATEWAY_VERIFY === '1') {
+    if (process.env.CI || process.env.DSH_GATEWAY_VERIFY === '1') {
       const previous = await gatewayAdmin(first.page)
       assert.equal(previous.status, 200, JSON.stringify(previous))
       assert.equal(previous.data.platform, 'desktop')

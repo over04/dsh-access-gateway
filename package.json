@@ -20,7 +20,13 @@
   "scripts": {
     "build": "node scripts/build.ts",
     "test": "npm run build && node --test tests/*.test.ts",
-    "test:web": "npm run build && node --test tests/independent-web.e2e.ts"
+    "test:web": "node --test tests/independent-web.e2e.ts",
+    "test:desktop": "node --test tests/dsh-desktop.e2e.ts"
+  },
+  "dshTest": {
+    "targets": "all",
+    "webVersions": ["0.2.2-rc.5", "0.2.3-alpha.3"],
+    "desktopVersions": ["0.2.2-rc.5"]
   },
   "devDependencies": {
     "@types/node": "24.13.3",
