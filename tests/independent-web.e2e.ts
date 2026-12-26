@@ -21,7 +21,8 @@ async function port() {
 test('stock Web stays on its original HTTP listener; explicit sharing uses a second port and requires pairing', { timeout: 140000 }, async () => {
   const root=await mkdtemp(join(tmpdir(),'dsh-independent-e2e-'))
   const cli=resolve(process.env.DSH_CLI ?? '')
-  const env: NodeJS.ProcessEnv={...process.env, HOME:root, USERPROFILE:root, DSH_HOME:join(root,'dsh'), PNPM_HOME:join(root,'pnpm'), DEEPSEEK_API_KEY:'fixture'}
+  const env: NodeJS.ProcessEnv={...process.env, HOME:root, USERPROFILE:root, DSH_HOME:join(root,'dsh'), PNPM_HOME:join(root,'pnpm'),
+    DEEPSEEK_API_KEY:'fixture', DEEPSEEK_BASE_URL:'http://127.0.0.1:1'}
   // The test directly owns DSH, not the CI runner's service manager.
   for (const key of ['INVOCATION_ID','JOURNAL_STREAM','LAUNCH_JOBKEY_LABEL','PM2_HOME',
     'WINSW_EXECUTABLE','NSSM_SERVICE_NAME','DOTNET_RUNNING_IN_CONTAINER','container','DSH_ACCESS_GATEWAY_MODE']) delete env[key]
@@ -32,12 +33,16 @@ test('stock Web stays on its original HTTP listener; explicit sharing uses a sec
     return (await readFile(pids,'utf8').catch(()=> '')).trim().split('\n').map(Number).filter(pid=>pid>1)
   }
   try {
-    const spec=process.env.DSH_PLUGIN_SPEC ?? 'file:'+process.cwd()
+    const spec=process.env.DSH_PLUGIN_SPEC ?? process.cwd()
+    // A disposable HOME may not have a system Documents directory. Use the
+    // stock workspace controller with an explicit fixture directory on both hosts.
+    const patch=join(root,'fixture.patch.yml')
+    await writeFile(patch, ['- id: workspace-controller', '  config:', '    documentsDirectory: '+JSON.stringify(root), ''].join('\n'))
     const install=spawn(process.execPath,[cli,'plugin','--profile','web','add',spec,'--store-dir',process.env.DSH_PNPM_STORE ?? join(root,'store')],{ cwd:root,env,stdio:'inherit' })
     assert.equal(await new Promise(resolve=>install.once('exit',resolve)),0)
     const native=await port(), shared=await port()
     const origin='http://127.0.0.1:'+native, sharedOrigin='http://127.0.0.1:'+shared
-    app=spawn(process.execPath,['--import',pathToFileURL(observer).href,cli,'web','--port',String(native),'--no-open'],{ cwd:root,env,stdio:['ignore','pipe','pipe'] })
+    app=spawn(process.execPath,['--import',pathToFileURL(observer).href,cli,'web','--patch',patch,'--port',String(native),'--no-open'],{ cwd:root,env,stdio:['ignore','pipe','pipe'] })
     let output=''
     for(const stream of [app.stdout,app.stderr])stream?.on('data',data=>output+=data)
     let entry: string | undefined
@@ -97,9 +102,9 @@ test('stock Web stays on its original HTTP listener; explicit sharing uses a sec
         const editor=ui.locator('[data-composer-input][contenteditable="true"]').first()
         await Promise.race([chooser.waitFor({timeout:12000}),editor.waitFor({timeout:12000})])
         assert.equal(await ui.locator('#pair, #send, #choose-session').count(),0)
-        if(await chooser.isVisible()){
+        if(!await editor.isVisible()){
           await chooser.click()
-          await ui.getByRole('button',{name:/^(Open|打开)$/}).first().click({timeout:10000})
+          await ui.getByRole('menuitem',{name:/^(Default workspace|默认工作区)$/i}).click({timeout:10000})
         }
         await editor.waitFor({timeout:10000})
         console.log('Native composer rendered via the paired gateway')
@@ -107,6 +112,13 @@ test('stock Web stays on its original HTTP listener; explicit sharing uses a sec
         await editor.press('Enter')
         await ui.locator('[data-conversation-scroll]').getByText('Native gateway UI fixture',{exact:true}).waitFor({timeout:10000})
         console.log('Message sent using the native DSH composer via the paired gateway')
+        await ui.locator('button[data-signed-out][aria-haspopup="menu"]').click()
+        await ui.getByRole('menuitem', { name: /^(Restart|重启)$/ }).click()
+        const dialog = ui.getByRole('dialog', { name: /Restart DSH|重启 DSH/ })
+        await dialog.waitFor()
+        await dialog.getByRole('button', { name: /^(Cancel|取消)$/ }).click()
+        await dialog.waitFor({ state: 'hidden' })
+        console.log('Restart entry and cancel dialog rendered via the paired gateway')
       } finally { await b.close() }
     }
     assert.equal((await get()).status,200)
